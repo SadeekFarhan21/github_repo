@@ -8,7 +8,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "check": "astro check",
-    "ingest:minute": "bash ./scripts/poll-collect-metrics-minute.sh"
+    "ingest:minute": "node ./scripts/poll-collect-metrics-minute.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",

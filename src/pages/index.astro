@@ -11,70 +11,38 @@ import '../styles/global.css';
       name="description"
       content="Track 1d/7d/1m/3m star and fork changes for discovered public GitHub repositories."
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
     <main>
-      <header class="header card">
-        <div class="header-content">
-          <div class="header-title">
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
-            </svg>
-            <h1>Repo Growth Tracker</h1>
-          </div>
-          <p>
-            Snapshots collected daily at <strong>12:00 AM UTC</strong>. Values show <strong>net changes</strong> over each time period.
-          </p>
-        </div>
-        <span class="badge" id="last-refresh">
-          <span class="badge-dot"></span>
-          Loading...
-        </span>
-      </header>
+      <div class="page-header">
+        <h1>GitHub Repo Growth Tracker</h1>
+        <p class="subtitle">Daily star &amp; fork deltas over 1&thinsp;day, 7&thinsp;days, 1&thinsp;month, and 3&thinsp;months. Snapshots run at 00:00 UTC.</p>
+        <p class="meta" id="last-refresh"></p>
+      </div>
 
-      <section class="card table-card">
-        <div class="table-header">
-          <div class="table-header-left">
-            <h2>Growth Metrics</h2>
-            <p>Ranked by 3-month star growth</p>
-          </div>
-          <span class="row-count" id="row-count"></span>
-        </div>
-        <div id="table-error" class="error" hidden></div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Repository</th>
-                <th class="num">3M Stars</th>
-                <th class="num">3M Forks</th>
-                <th class="num col-group-start">1M Stars</th>
-                <th class="num">1M Forks</th>
-                <th class="num col-group-start">7D Stars</th>
-                <th class="num">7D Forks</th>
-                <th class="num col-group-start">1D Stars</th>
-                <th class="num">1D Forks</th>
-                <th>Collected</th>
-              </tr>
-            </thead>
-            <tbody id="growth-body">
-              <tr>
-                <td class="loading-cell" colspan="10">Loading growth metrics...</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <div id="table-error" class="error-box" hidden></div>
 
-      <footer class="footer">
-        Powered by Supabase &amp; GitHub API
-      </footer>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Repository</th>
+              <th class="num">3m &#9733;</th>
+              <th class="num">3m forks</th>
+              <th class="num group-sep">1m &#9733;</th>
+              <th class="num">1m forks</th>
+              <th class="num group-sep">7d &#9733;</th>
+              <th class="num">7d forks</th>
+              <th class="num group-sep">1d &#9733;</th>
+              <th class="num">1d forks</th>
+              <th>Collected</th>
+            </tr>
+          </thead>
+          <tbody id="growth-body">
+            <tr><td class="msg-cell" colspan="10">Loading&hellip;</td></tr>
+          </tbody>
+        </table>
+      </div>
     </main>
 
     <script>
@@ -102,45 +70,45 @@ import '../styles/global.css';
       const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
       const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
       const lastRefresh = document.querySelector<HTMLSpanElement>('#last-refresh')!;
-      const rowCount = document.querySelector<HTMLSpanElement>('#row-count')!;
 
-      const numberFormatter = new Intl.NumberFormat('en-US');
-      const formatDate = (value: string): string =>
-        new Date(`${value}T00:00:00.000Z`).toLocaleDateString(undefined, {
-          year: 'numeric',
-          month: 'short',
-          day: 'numeric'
+      const fmt = new Intl.NumberFormat('en-US');
+
+      function fmtDate(d: string): string {
+        return new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, {
+          year: 'numeric', month: 'short', day: 'numeric'
         });
-
-      function clearNode(node: Element): void {
-        while (node.firstChild) node.removeChild(node.firstChild);
       }
 
-      function formatDelta(value: number): string {
-        if (value > 0) return `+${numberFormatter.format(value)}`;
-        return numberFormatter.format(value);
+      function delta(v: number): string {
+        return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
       }
 
-      function deltaClass(value: number): string {
-        if (value > 0) return 'positive';
-        if (value < 0) return 'negative';
+      function cls(v: number): string {
+        if (v > 0) return 'positive';
+        if (v < 0) return 'negative';
         return 'neutral';
       }
 
-      function showError(message: string): void {
-        tableError.hidden = false;
-        tableError.textContent = message;
+      function td(text: string, className = ''): HTMLTableCellElement {
+        const el = document.createElement('td');
+        el.textContent = text;
+        if (className) el.className = className;
+        return el;
       }
 
-      if (!supabaseUrl || !supabaseAnonKey) {
-        clearNode(growthBody);
+      function empty(msg: string) {
+        growthBody.innerHTML = '';
         const row = document.createElement('tr');
         const cell = document.createElement('td');
         cell.colSpan = 10;
-        cell.className = 'empty-cell';
-        cell.textContent = 'Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.';
+        cell.className = 'msg-cell';
+        cell.textContent = msg;
         row.appendChild(cell);
         growthBody.appendChild(row);
+      }
+
+      if (!supabaseUrl || !supabaseAnonKey) {
+        empty('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
       } else {
         const supabase = createClient(supabaseUrl, supabaseAnonKey, {
           auth: { persistSession: false }
@@ -155,89 +123,46 @@ import '../styles/global.css';
           .limit(250);
 
         if (error) {
-          showError(`Failed to load repo growth metrics: ${error.message}`);
+          tableError.hidden = false;
+          tableError.textContent = `Failed to load metrics: ${error.message}`;
         }
 
         const rows = (data ?? []) as GrowthMetricRow[];
-        clearNode(growthBody);
+        growthBody.innerHTML = '';
 
         if (rows.length === 0) {
-          const row = document.createElement('tr');
-          const cell = document.createElement('td');
-          cell.colSpan = 10;
-          cell.className = 'empty-cell';
-          cell.textContent = 'No snapshots found yet. Trigger the collector and check again.';
-          row.appendChild(cell);
-          growthBody.appendChild(row);
+          empty('No snapshots yet. Run the collector and check back.');
         } else {
-          rowCount.textContent = `${rows.length} repos`;
-
-          for (const metric of rows) {
+          for (const m of rows) {
             const row = document.createElement('tr');
 
-            const repoCell = document.createElement('td');
-            const link = document.createElement('a');
-            link.href = metric.repo_url;
-            link.target = '_blank';
-            link.rel = 'noreferrer noopener';
-            link.textContent = `${metric.repo_owner}/${metric.repo_name}`;
-            repoCell.appendChild(link);
-
-            const threeMonthStarsCell = document.createElement('td');
-            threeMonthStarsCell.className = `num ${deltaClass(metric.three_month_stars)}`;
-            threeMonthStarsCell.textContent = formatDelta(metric.three_month_stars);
-
-            const threeMonthForksCell = document.createElement('td');
-            threeMonthForksCell.className = `num ${deltaClass(metric.three_month_forks)}`;
-            threeMonthForksCell.textContent = formatDelta(metric.three_month_forks);
-
-            const oneMonthStarsCell = document.createElement('td');
-            oneMonthStarsCell.className = `num col-group-start ${deltaClass(metric.one_month_stars)}`;
-            oneMonthStarsCell.textContent = formatDelta(metric.one_month_stars);
-
-            const oneMonthForksCell = document.createElement('td');
-            oneMonthForksCell.className = `num ${deltaClass(metric.one_month_forks)}`;
-            oneMonthForksCell.textContent = formatDelta(metric.one_month_forks);
-
-            const sevenDayStarsCell = document.createElement('td');
-            sevenDayStarsCell.className = `num col-group-start ${deltaClass(metric.seven_day_stars)}`;
-            sevenDayStarsCell.textContent = formatDelta(metric.seven_day_stars);
-
-            const sevenDayForksCell = document.createElement('td');
-            sevenDayForksCell.className = `num ${deltaClass(metric.seven_day_forks)}`;
-            sevenDayForksCell.textContent = formatDelta(metric.seven_day_forks);
-
-            const oneDayStarsCell = document.createElement('td');
-            oneDayStarsCell.className = `num col-group-start ${deltaClass(metric.one_day_stars)}`;
-            oneDayStarsCell.textContent = formatDelta(metric.one_day_stars);
-
-            const oneDayForksCell = document.createElement('td');
-            oneDayForksCell.className = `num ${deltaClass(metric.one_day_forks)}`;
-            oneDayForksCell.textContent = formatDelta(metric.one_day_forks);
-
-            const collectedOnCell = document.createElement('td');
-            collectedOnCell.textContent = formatDate(metric.collected_on);
+            // repo link
+            const repoTd = document.createElement('td');
+            const a = document.createElement('a');
+            a.href = m.repo_url;
+            a.target = '_blank';
+            a.rel = 'noreferrer';
+            a.textContent = `${m.repo_owner}/${m.repo_name}`;
+            repoTd.appendChild(a);
 
             row.append(
-              repoCell,
-              threeMonthStarsCell,
-              threeMonthForksCell,
-              oneMonthStarsCell,
-              oneMonthForksCell,
-              sevenDayStarsCell,
-              sevenDayForksCell,
-              oneDayStarsCell,
-              oneDayForksCell,
-              collectedOnCell
+              repoTd,
+              td(delta(m.three_month_stars), `num ${cls(m.three_month_stars)}`),
+              td(delta(m.three_month_forks), `num ${cls(m.three_month_forks)}`),
+              td(delta(m.one_month_stars),   `num group-sep ${cls(m.one_month_stars)}`),
+              td(delta(m.one_month_forks),   `num ${cls(m.one_month_forks)}`),
+              td(delta(m.seven_day_stars),   `num group-sep ${cls(m.seven_day_stars)}`),
+              td(delta(m.seven_day_forks),   `num ${cls(m.seven_day_forks)}`),
+              td(delta(m.one_day_stars),     `num group-sep ${cls(m.one_day_stars)}`),
+              td(delta(m.one_day_forks),     `num ${cls(m.one_day_forks)}`),
+              td(fmtDate(m.collected_on))
             );
 
             growthBody.appendChild(row);
           }
 
-          const newestDate = rows
-            .map((item) => item.collected_on)
-            .sort((a, b) => b.localeCompare(a))[0];
-          lastRefresh.innerHTML = `<span class="badge-dot"></span> Last snapshot: ${formatDate(newestDate)}`;
+          const newest = rows.map(r => r.collected_on).sort().pop()!;
+          lastRefresh.textContent = `${rows.length} repos \u00b7 last snapshot ${fmtDate(newest)}`;
         }
       }
     </script>
