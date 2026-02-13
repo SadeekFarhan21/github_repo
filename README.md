@@ -61,6 +61,7 @@ Required in `.env`:
 
 - `supabase/migrations/202602170001_init.sql`
 - `supabase/migrations/202602170002_public_repo_growth.sql`
+- `supabase/migrations/202602170003_fix_github_repo_id_conflict.sql`
 
 2. Deploy function:
 
@@ -97,6 +98,19 @@ curl -X POST "https://YOUR_PROJECT_REF.functions.supabase.co/collect-metrics" \
   -H "x-cron-secret: YOUR_CRON_SECRET" \
   -H "Content-Type: application/json" \
   -d '{}'
+```
+
+## Bulk Bootstrap (Populate Faster)
+
+Run many collector executions back-to-back:
+
+```bash
+cd /Users/farhan/Documents/GitHub/github_repo
+SUPABASE_PROJECT_REF=YOUR_PROJECT_REF \
+CRON_SECRET=YOUR_CRON_SECRET \
+RUNS=200 \
+SLEEP_SECONDS=1 \
+./scripts/bootstrap-public-repos.sh
 ```
 
 ## Query the Requested Fields

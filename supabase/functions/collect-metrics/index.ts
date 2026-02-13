@@ -36,6 +36,22 @@ type Failure = {
   message: string;
 };
 
+type GitHubFetchResult<T> =
+  | {
+      ok: true;
+      data: T;
+      status: number;
+      usedToken: boolean;
+      usedFallback: boolean;
+    }
+  | {
+      ok: false;
+      status: number;
+      errorText: string;
+      usedToken: boolean;
+      usedFallback: boolean;
+    };
+
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload, null, 2), {
     status,
@@ -58,19 +74,62 @@ function parsePositiveInt(value: string | undefined, fallback: number): number {
   return parsed;
 }
 
-function createGitHubHeaders(): HeadersInit {
-  const token = Deno.env.get('GITHUB_TOKEN');
-  if (!token) {
+function createGitHubBaseHeaders(): HeadersInit {
+  return {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'supabase-collect-metrics'
+  };
+}
+
+function createGitHubTokenHeaders(token: string): HeadersInit {
+  return {
+    ...createGitHubBaseHeaders(),
+    Authorization: `Bearer ${token}`
+  };
+}
+
+async function fetchGitHubJson<T>(url: string, token: string | null): Promise<GitHubFetchResult<T>> {
+  const baseHeaders = createGitHubBaseHeaders();
+  const tokenHeaders = token ? createGitHubTokenHeaders(token) : baseHeaders;
+
+  let response = await fetch(url, { headers: tokenHeaders });
+  let usedToken = Boolean(token);
+  let usedFallback = false;
+
+  if (token && response.status === 401) {
+    const authErrorBody = await response.text();
+    if (authErrorBody.toLowerCase().includes('bad credentials')) {
+      response = await fetch(url, { headers: baseHeaders });
+      usedToken = false;
+      usedFallback = true;
+    } else {
+      return {
+        ok: false,
+        status: response.status,
+        errorText: authErrorBody,
+        usedToken,
+        usedFallback
+      };
+    }
+  }
+
+  if (!response.ok) {
+    const errorBody = await response.text();
     return {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'supabase-collect-metrics'
+      ok: false,
+      status: response.status,
+      errorText: errorBody,
+      usedToken,
+      usedFallback
     };
   }
 
   return {
-    Accept: 'application/vnd.github+json',
-    Authorization: `Bearer ${token}`,
-    'User-Agent': 'supabase-collect-metrics'
+    ok: true,
+    status: response.status,
+    data: (await response.json()) as T,
+    usedToken,
+    usedFallback
   };
 }
 
@@ -156,7 +215,8 @@ Deno.serve(async (request: Request) => {
     );
   }
 
-  const hasGitHubToken = Boolean(Deno.env.get('GITHUB_TOKEN'));
+  const githubToken = Deno.env.get('GITHUB_TOKEN')?.trim() || null;
+  const hasGitHubToken = Boolean(githubToken);
   const discoverPublicRepos = (Deno.env.get('DISCOVER_PUBLIC_REPOS') ?? 'true') !== 'false';
   const discoveryPagesPerRun = Math.min(
     parsePositiveInt(Deno.env.get('DISCOVERY_PAGES_PER_RUN'), hasGitHubToken ? 2 : 1),
@@ -174,7 +234,7 @@ Deno.serve(async (request: Request) => {
 
   const now = new Date();
   const collectedOn = now.toISOString().slice(0, 10);
-  const githubHeaders = createGitHubHeaders();
+  let githubTokenFallbackUsed = false;
 
   let state: CollectorState;
   try {
@@ -193,17 +253,20 @@ Deno.serve(async (request: Request) => {
       url.searchParams.set('per_page', String(discoveryPageSize));
       url.searchParams.set('since', String(discoverySinceId));
 
-      const response = await fetch(url, { headers: githubHeaders });
-      if (!response.ok) {
-        const errorBody = await response.text();
+      const discoveryResult = await fetchGitHubJson<GitHubRepoSummary[]>(url.toString(), githubToken);
+      if (!discoveryResult.ok) {
         discoveryFailures.push({
           repo: `public-list-since-${discoverySinceId}`,
-          message: `GitHub API returned ${response.status}: ${errorBody.slice(0, 180)}`
+          message: `GitHub API returned ${discoveryResult.status}: ${discoveryResult.errorText.slice(0, 180)}`
         });
         break;
       }
 
-      const payload = (await response.json()) as GitHubRepoSummary[];
+      if (discoveryResult.usedFallback) {
+        githubTokenFallbackUsed = true;
+      }
+
+      const payload = discoveryResult.data;
       if (payload.length === 0) {
         break;
       }
@@ -219,16 +282,34 @@ Deno.serve(async (request: Request) => {
         }));
 
       if (rows.length > 0) {
-        const { error: upsertError } = await supabase.from('tracked_repos').upsert(rows, {
-          onConflict: 'github_repo_id'
+        const { error: upsertByNameError } = await supabase.from('tracked_repos').upsert(rows, {
+          onConflict: 'repo_owner,repo_name'
         });
 
-        if (upsertError) {
-          discoveryFailures.push({
-            repo: `public-list-since-${discoverySinceId}`,
-            message: `Failed to upsert discovered repos: ${upsertError.message}`
+        if (upsertByNameError) {
+          const needsRepoIdFallback =
+            /tracked_repos_github_repo_id_unique/i.test(upsertByNameError.message) ||
+            /duplicate key value violates unique constraint/i.test(upsertByNameError.message);
+
+          if (!needsRepoIdFallback) {
+            discoveryFailures.push({
+              repo: `public-list-since-${discoverySinceId}`,
+              message: `Failed to upsert discovered repos: ${upsertByNameError.message}`
+            });
+            break;
+          }
+
+          const { error: upsertByRepoIdError } = await supabase.from('tracked_repos').upsert(rows, {
+            onConflict: 'github_repo_id'
           });
-          break;
+
+          if (upsertByRepoIdError) {
+            discoveryFailures.push({
+              repo: `public-list-since-${discoverySinceId}`,
+              message: `Fallback upsert by github_repo_id also failed: ${upsertByRepoIdError.message}`
+            });
+            break;
+          }
         }
 
         discoveredRepositories += rows.length;
@@ -266,20 +347,24 @@ Deno.serve(async (request: Request) => {
 
   for (const repo of repositoriesToCollect) {
     const repoRef = `${repo.repo_owner}/${repo.repo_name}`;
-    const response = await fetch(`https://api.github.com/repos/${repoRef}`, {
-      headers: githubHeaders
-    });
+    const repoResult = await fetchGitHubJson<GitHubRepoResponse>(
+      `https://api.github.com/repos/${repoRef}`,
+      githubToken
+    );
 
-    if (!response.ok) {
-      const errorBody = await response.text();
+    if (!repoResult.ok) {
       collectionFailures.push({
         repo: repoRef,
-        message: `GitHub API returned ${response.status}: ${errorBody.slice(0, 180)}`
+        message: `GitHub API returned ${repoResult.status}: ${repoResult.errorText.slice(0, 180)}`
       });
       continue;
     }
 
-    const payload = (await response.json()) as GitHubRepoResponse;
+    if (repoResult.usedFallback) {
+      githubTokenFallbackUsed = true;
+    }
+
+    const payload = repoResult.data;
 
     const [ownerFromPayload, nameFromPayload] = payload.full_name.split('/');
     if (
@@ -342,6 +427,7 @@ Deno.serve(async (request: Request) => {
     ok: true,
     collected_on: collectedOn,
     github_token_configured: hasGitHubToken,
+    github_token_fallback_used: githubTokenFallbackUsed,
     discovery: {
       enabled: discoverPublicRepos,
       pages_per_run: discoveryPagesPerRun,

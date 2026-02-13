@@ -21,46 +21,60 @@ import '../styles/global.css';
   <body>
     <main>
       <header class="header card">
-        <h1>GitHub Repo Growth Tracker</h1>
-        <p>
-          Daily snapshots run at <strong>12:00 AM UTC</strong>. Values below are <strong>changes</strong>
-          over 1 day, 7 days, 1 month, and 3 months.
-        </p>
-        <span class="badge" id="last-refresh">Waiting for data...</span>
+        <div class="header-content">
+          <div class="header-title">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
+            </svg>
+            <h1>Repo Growth Tracker</h1>
+          </div>
+          <p>
+            Snapshots collected daily at <strong>12:00 AM UTC</strong>. Values show <strong>net changes</strong> over each time period.
+          </p>
+        </div>
+        <span class="badge" id="last-refresh">
+          <span class="badge-dot"></span>
+          Loading...
+        </span>
       </header>
 
-      <section class="card">
-        <h2>Repo Growth (Delta, Not Total Count)</h2>
-        <p>
-          Showing top repositories by 3-month stars change from
-          <code>public.repo_growth_metrics</code>.
-        </p>
+      <section class="card table-card">
+        <div class="table-header">
+          <div class="table-header-left">
+            <h2>Growth Metrics</h2>
+            <p>Ranked by 3-month star growth</p>
+          </div>
+          <span class="row-count" id="row-count"></span>
+        </div>
         <div id="table-error" class="error" hidden></div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Repo</th>
-                <th>Repo ID</th>
-                <th>3M Stars</th>
-                <th>3M Forks</th>
-                <th>1M Stars</th>
-                <th>1M Forks</th>
-                <th>7D Stars</th>
-                <th>7D Forks</th>
-                <th>1D Stars</th>
-                <th>1D Forks</th>
-                <th>Collected On</th>
+                <th>Repository</th>
+                <th class="num">3M Stars</th>
+                <th class="num">3M Forks</th>
+                <th class="num col-group-start">1M Stars</th>
+                <th class="num">1M Forks</th>
+                <th class="num col-group-start">7D Stars</th>
+                <th class="num">7D Forks</th>
+                <th class="num col-group-start">1D Stars</th>
+                <th class="num">1D Forks</th>
+                <th>Collected</th>
               </tr>
             </thead>
             <tbody id="growth-body">
               <tr>
-                <td colspan="11">Loading growth metrics...</td>
+                <td class="loading-cell" colspan="10">Loading growth metrics...</td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
+
+      <footer class="footer">
+        Powered by Supabase &amp; GitHub API
+      </footer>
     </main>
 
     <script>
@@ -85,17 +99,10 @@ import '../styles/global.css';
       const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
       const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 
-      const growthBodyElement = document.querySelector<HTMLTableSectionElement>('#growth-body');
-      const tableErrorElement = document.querySelector<HTMLDivElement>('#table-error');
-      const lastRefreshElement = document.querySelector<HTMLSpanElement>('#last-refresh');
-
-      if (!growthBodyElement || !tableErrorElement || !lastRefreshElement) {
-        throw new Error('Dashboard DOM is missing required elements.');
-      }
-
-      const growthBody = growthBodyElement;
-      const tableError = tableErrorElement;
-      const lastRefresh = lastRefreshElement;
+      const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
+      const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
+      const lastRefresh = document.querySelector<HTMLSpanElement>('#last-refresh')!;
+      const rowCount = document.querySelector<HTMLSpanElement>('#row-count')!;
 
       const numberFormatter = new Intl.NumberFormat('en-US');
       const formatDate = (value: string): string =>
@@ -106,16 +113,11 @@ import '../styles/global.css';
         });
 
       function clearNode(node: Element): void {
-        while (node.firstChild) {
-          node.removeChild(node.firstChild);
-        }
+        while (node.firstChild) node.removeChild(node.firstChild);
       }
 
       function formatDelta(value: number): string {
-        if (value > 0) {
-          return `+${numberFormatter.format(value)}`;
-        }
-
+        if (value > 0) return `+${numberFormatter.format(value)}`;
         return numberFormatter.format(value);
       }
 
@@ -134,9 +136,9 @@ import '../styles/global.css';
         clearNode(growthBody);
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.colSpan = 11;
-        cell.textContent =
-          'Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY in environment variables.';
+        cell.colSpan = 10;
+        cell.className = 'empty-cell';
+        cell.textContent = 'Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.';
         row.appendChild(cell);
         growthBody.appendChild(row);
       } else {
@@ -162,11 +164,14 @@ import '../styles/global.css';
         if (rows.length === 0) {
           const row = document.createElement('tr');
           const cell = document.createElement('td');
-          cell.colSpan = 11;
+          cell.colSpan = 10;
+          cell.className = 'empty-cell';
           cell.textContent = 'No snapshots found yet. Trigger the collector and check again.';
           row.appendChild(cell);
           growthBody.appendChild(row);
         } else {
+          rowCount.textContent = `${rows.length} repos`;
+
           for (const metric of rows) {
             const row = document.createElement('tr');
 
@@ -178,10 +183,6 @@ import '../styles/global.css';
             link.textContent = `${metric.repo_owner}/${metric.repo_name}`;
             repoCell.appendChild(link);
 
-            const repoIdCell = document.createElement('td');
-            repoIdCell.className = 'num';
-            repoIdCell.textContent = metric.repo_id ? numberFormatter.format(metric.repo_id) : '-';
-
             const threeMonthStarsCell = document.createElement('td');
             threeMonthStarsCell.className = `num ${deltaClass(metric.three_month_stars)}`;
             threeMonthStarsCell.textContent = formatDelta(metric.three_month_stars);
@@ -191,7 +192,7 @@ import '../styles/global.css';
             threeMonthForksCell.textContent = formatDelta(metric.three_month_forks);
 
             const oneMonthStarsCell = document.createElement('td');
-            oneMonthStarsCell.className = `num ${deltaClass(metric.one_month_stars)}`;
+            oneMonthStarsCell.className = `num col-group-start ${deltaClass(metric.one_month_stars)}`;
             oneMonthStarsCell.textContent = formatDelta(metric.one_month_stars);
 
             const oneMonthForksCell = document.createElement('td');
@@ -199,7 +200,7 @@ import '../styles/global.css';
             oneMonthForksCell.textContent = formatDelta(metric.one_month_forks);
 
             const sevenDayStarsCell = document.createElement('td');
-            sevenDayStarsCell.className = `num ${deltaClass(metric.seven_day_stars)}`;
+            sevenDayStarsCell.className = `num col-group-start ${deltaClass(metric.seven_day_stars)}`;
             sevenDayStarsCell.textContent = formatDelta(metric.seven_day_stars);
 
             const sevenDayForksCell = document.createElement('td');
@@ -207,7 +208,7 @@ import '../styles/global.css';
             sevenDayForksCell.textContent = formatDelta(metric.seven_day_forks);
 
             const oneDayStarsCell = document.createElement('td');
-            oneDayStarsCell.className = `num ${deltaClass(metric.one_day_stars)}`;
+            oneDayStarsCell.className = `num col-group-start ${deltaClass(metric.one_day_stars)}`;
             oneDayStarsCell.textContent = formatDelta(metric.one_day_stars);
 
             const oneDayForksCell = document.createElement('td');
@@ -219,7 +220,6 @@ import '../styles/global.css';
 
             row.append(
               repoCell,
-              repoIdCell,
               threeMonthStarsCell,
               threeMonthForksCell,
               oneMonthStarsCell,
@@ -237,7 +237,7 @@ import '../styles/global.css';
           const newestDate = rows
             .map((item) => item.collected_on)
             .sort((a, b) => b.localeCompare(a))[0];
-          lastRefresh.textContent = `Last snapshot: ${formatDate(newestDate)}`;
+          lastRefresh.innerHTML = `<span class="badge-dot"></span> Last snapshot: ${formatDate(newestDate)}`;
         }
       }
     </script>

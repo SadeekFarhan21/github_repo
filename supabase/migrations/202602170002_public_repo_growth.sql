@@ -4,8 +4,7 @@ alter table public.tracked_repos
   add column if not exists discovered_at timestamptz not null default now();
 
 create unique index if not exists tracked_repos_github_repo_id_unique
-  on public.tracked_repos (github_repo_id)
-  where github_repo_id is not null;
+  on public.tracked_repos (github_repo_id);
 
 create table if not exists public.collector_state (
   id integer primary key check (id = 1),
