@@ -69,6 +69,26 @@ thead th {
   position: sticky;
   top: 0;
   z-index: 1;
+  cursor: pointer;
+  user-select: none;
+}
+
+thead th:hover {
+  color: #24292f;
+}
+
+thead th .sort-arrow {
+  display: inline-block;
+  width: 12px;
+  text-align: center;
+  margin-left: 2px;
+  font-size: 10px;
+  color: #8b949e;
+  vertical-align: baseline;
+}
+
+thead th.sorted .sort-arrow {
+  color: #24292f;
 }
 
 tbody td {
@@ -136,6 +156,37 @@ td a:hover {
   padding: 48px 16px !important;
   color: #656d76;
   font-size: 13px;
+}
+
+/* ── Pager ── */
+
+.pager {
+  margin-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  color: #656d76;
+  font-size: 12px;
+}
+
+.pager button {
+  border: 1px solid #d1d9e0;
+  background: #fff;
+  color: #24292f;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pager button:hover:enabled {
+  background: #f6f8fa;
+}
+
+.pager button:disabled {
+  color: #8b949e;
+  cursor: not-allowed;
 }
 
 /* ── Responsive ── */

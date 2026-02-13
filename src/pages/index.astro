@@ -26,22 +26,28 @@ import '../styles/global.css';
         <table>
           <thead>
             <tr>
-              <th>Repository</th>
-              <th class="num">3m &#9733;</th>
-              <th class="num">3m forks</th>
-              <th class="num group-sep">1m &#9733;</th>
-              <th class="num">1m forks</th>
-              <th class="num group-sep">7d &#9733;</th>
-              <th class="num">7d forks</th>
-              <th class="num group-sep">1d &#9733;</th>
-              <th class="num">1d forks</th>
-              <th>Collected</th>
+              <th data-key="repo">Repository <span class="sort-arrow"></span></th>
+              <th class="num" data-key="three_month_stars">3m &#9733; <span class="sort-arrow"></span></th>
+              <th class="num" data-key="three_month_forks">3m forks <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="one_month_stars">1m &#9733; <span class="sort-arrow"></span></th>
+              <th class="num" data-key="one_month_forks">1m forks <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="seven_day_stars">7d &#9733; <span class="sort-arrow"></span></th>
+              <th class="num" data-key="seven_day_forks">7d forks <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="one_day_stars">1d &#9733; <span class="sort-arrow"></span></th>
+              <th class="num" data-key="one_day_forks">1d forks <span class="sort-arrow"></span></th>
+              <th data-key="collected_on">Collected <span class="sort-arrow"></span></th>
             </tr>
           </thead>
           <tbody id="growth-body">
             <tr><td class="msg-cell" colspan="10">Loading&hellip;</td></tr>
           </tbody>
         </table>
+      </div>
+
+      <div class="pager" id="pager" hidden>
+        <button id="prev-page" type="button">Previous</button>
+        <span id="page-info"></span>
+        <button id="next-page" type="button">Next</button>
       </div>
     </main>
 
@@ -70,8 +76,16 @@ import '../styles/global.css';
       const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
       const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
       const lastRefresh = document.querySelector<HTMLSpanElement>('#last-refresh')!;
+      const allTh = document.querySelectorAll<HTMLTableCellElement>('thead th[data-key]');
+      const pager = document.querySelector<HTMLDivElement>('#pager')!;
+      const prevPageBtn = document.querySelector<HTMLButtonElement>('#prev-page')!;
+      const nextPageBtn = document.querySelector<HTMLButtonElement>('#next-page')!;
+      const pageInfo = document.querySelector<HTMLSpanElement>('#page-info')!;
 
       const fmt = new Intl.NumberFormat('en-US');
+      const DISPLAY_PAGE_SIZE = 250;
+      const FETCH_PAGE_SIZE = 1000;
+      const MAX_FETCH_ROWS = 50000;
 
       function fmtDate(d: string): string {
         return new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, {
@@ -89,15 +103,16 @@ import '../styles/global.css';
         return 'neutral';
       }
 
-      function td(text: string, className = ''): HTMLTableCellElement {
+      function tdEl(text: string, className = ''): HTMLTableCellElement {
         const el = document.createElement('td');
         el.textContent = text;
         if (className) el.className = className;
         return el;
       }
 
-      function empty(msg: string) {
+      function emptyMsg(msg: string) {
         growthBody.innerHTML = '';
+        pager.hidden = true;
         const row = document.createElement('tr');
         const cell = document.createElement('td');
         cell.colSpan = 10;
@@ -107,62 +122,190 @@ import '../styles/global.css';
         growthBody.appendChild(row);
       }
 
+      // ── Sorting state ──
+      let currentRows: GrowthMetricRow[] = [];
+      let sortedRows: GrowthMetricRow[] = [];
+      let currentPage = 1;
+      let sortKey: string = 'three_month_stars';
+      let sortAsc: boolean = false; // default descending for the initial sort
+
+      function updatePager(totalRows: number) {
+        const totalPages = Math.max(1, Math.ceil(totalRows / DISPLAY_PAGE_SIZE));
+        const start = (currentPage - 1) * DISPLAY_PAGE_SIZE + 1;
+        const end = Math.min(currentPage * DISPLAY_PAGE_SIZE, totalRows);
+
+        pageInfo.textContent = `Showing ${fmt.format(start)}-${fmt.format(end)} of ${fmt.format(totalRows)} · page ${currentPage}/${totalPages}`;
+        prevPageBtn.disabled = currentPage <= 1;
+        nextPageBtn.disabled = currentPage >= totalPages;
+        pager.hidden = totalRows <= DISPLAY_PAGE_SIZE;
+      }
+
+      function renderRows(rows: GrowthMetricRow[]) {
+        growthBody.innerHTML = '';
+
+        if (rows.length === 0) {
+          emptyMsg('No snapshots yet. Run the collector and check back.');
+          return;
+        }
+
+        const totalPages = Math.max(1, Math.ceil(rows.length / DISPLAY_PAGE_SIZE));
+        currentPage = Math.min(currentPage, totalPages);
+        const startIdx = (currentPage - 1) * DISPLAY_PAGE_SIZE;
+        const pageRows = rows.slice(startIdx, startIdx + DISPLAY_PAGE_SIZE);
+
+        for (const m of pageRows) {
+          const row = document.createElement('tr');
+
+          const repoTd = document.createElement('td');
+          const a = document.createElement('a');
+          a.href = m.repo_url;
+          a.target = '_blank';
+          a.rel = 'noreferrer';
+          a.textContent = `${m.repo_owner}/${m.repo_name}`;
+          repoTd.appendChild(a);
+
+          row.append(
+            repoTd,
+            tdEl(delta(m.three_month_stars), `num ${cls(m.three_month_stars)}`),
+            tdEl(delta(m.three_month_forks), `num ${cls(m.three_month_forks)}`),
+            tdEl(delta(m.one_month_stars),   `num group-sep ${cls(m.one_month_stars)}`),
+            tdEl(delta(m.one_month_forks),   `num ${cls(m.one_month_forks)}`),
+            tdEl(delta(m.seven_day_stars),   `num group-sep ${cls(m.seven_day_stars)}`),
+            tdEl(delta(m.seven_day_forks),   `num ${cls(m.seven_day_forks)}`),
+            tdEl(delta(m.one_day_stars),     `num group-sep ${cls(m.one_day_stars)}`),
+            tdEl(delta(m.one_day_forks),     `num ${cls(m.one_day_forks)}`),
+            tdEl(fmtDate(m.collected_on))
+          );
+
+          growthBody.appendChild(row);
+        }
+
+        updatePager(rows.length);
+      }
+
+      function sortRows(key: string) {
+        // toggle direction if clicking the same column, otherwise default desc for numbers / asc for text
+        if (key === sortKey) {
+          sortAsc = !sortAsc;
+        } else {
+          sortKey = key;
+          sortAsc = (key === 'repo' || key === 'collected_on') ? true : false;
+        }
+
+        const sorted = [...currentRows].sort((a, b) => {
+          let valA: string | number;
+          let valB: string | number;
+
+          if (key === 'repo') {
+            valA = `${a.repo_owner}/${a.repo_name}`.toLowerCase();
+            valB = `${b.repo_owner}/${b.repo_name}`.toLowerCase();
+          } else if (key === 'collected_on') {
+            valA = a.collected_on;
+            valB = b.collected_on;
+          } else {
+            valA = (a as any)[key] as number;
+            valB = (b as any)[key] as number;
+          }
+
+          let cmp: number;
+          if (typeof valA === 'string' && typeof valB === 'string') {
+            cmp = valA.localeCompare(valB);
+          } else {
+            cmp = (valA as number) - (valB as number);
+          }
+
+          return sortAsc ? cmp : -cmp;
+        });
+
+        // update header arrows
+        allTh.forEach(th => {
+          const arrow = th.querySelector('.sort-arrow')!;
+          const k = th.dataset.key;
+          if (k === sortKey) {
+            th.classList.add('sorted');
+            arrow.textContent = sortAsc ? '▲' : '▼';
+          } else {
+            th.classList.remove('sorted');
+            arrow.textContent = '';
+          }
+        });
+
+        sortedRows = sorted;
+        currentPage = 1;
+        renderRows(sortedRows);
+      }
+
+      // bind click handlers on headers
+      allTh.forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.key;
+          if (key) sortRows(key);
+        });
+      });
+
+      prevPageBtn.addEventListener('click', () => {
+        if (currentPage <= 1) return;
+        currentPage -= 1;
+        renderRows(sortedRows);
+      });
+
+      nextPageBtn.addEventListener('click', () => {
+        const totalPages = Math.max(1, Math.ceil(sortedRows.length / DISPLAY_PAGE_SIZE));
+        if (currentPage >= totalPages) return;
+        currentPage += 1;
+        renderRows(sortedRows);
+      });
+
+      // ── Fetch data ──
       if (!supabaseUrl || !supabaseAnonKey) {
-        empty('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
+        emptyMsg('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
       } else {
         const supabase = createClient(supabaseUrl, supabaseAnonKey, {
           auth: { persistSession: false }
         });
 
-        const { data, error } = await supabase
-          .from('repo_growth_metrics')
-          .select(
-            'repo_id, repo_owner, repo_name, repo_url, collected_on, three_month_stars, three_month_forks, one_month_stars, one_month_forks, seven_day_stars, seven_day_forks, one_day_stars, one_day_forks'
-          )
-          .order('three_month_stars', { ascending: false })
-          .limit(250);
+        const selectColumns =
+          'repo_id, repo_owner, repo_name, repo_url, collected_on, three_month_stars, three_month_forks, one_month_stars, one_month_forks, seven_day_stars, seven_day_forks, one_day_stars, one_day_forks';
 
-        if (error) {
-          tableError.hidden = false;
-          tableError.textContent = `Failed to load metrics: ${error.message}`;
-        }
+        const fetchedRows: GrowthMetricRow[] = [];
+        let fetchError: string | null = null;
 
-        const rows = (data ?? []) as GrowthMetricRow[];
-        growthBody.innerHTML = '';
+        for (let from = 0; from < MAX_FETCH_ROWS; from += FETCH_PAGE_SIZE) {
+          const { data, error } = await supabase
+            .from('repo_growth_metrics')
+            .select(selectColumns)
+            .order('repo_owner', { ascending: true })
+            .order('repo_name', { ascending: true })
+            .range(from, from + FETCH_PAGE_SIZE - 1);
 
-        if (rows.length === 0) {
-          empty('No snapshots yet. Run the collector and check back.');
-        } else {
-          for (const m of rows) {
-            const row = document.createElement('tr');
-
-            // repo link
-            const repoTd = document.createElement('td');
-            const a = document.createElement('a');
-            a.href = m.repo_url;
-            a.target = '_blank';
-            a.rel = 'noreferrer';
-            a.textContent = `${m.repo_owner}/${m.repo_name}`;
-            repoTd.appendChild(a);
-
-            row.append(
-              repoTd,
-              td(delta(m.three_month_stars), `num ${cls(m.three_month_stars)}`),
-              td(delta(m.three_month_forks), `num ${cls(m.three_month_forks)}`),
-              td(delta(m.one_month_stars),   `num group-sep ${cls(m.one_month_stars)}`),
-              td(delta(m.one_month_forks),   `num ${cls(m.one_month_forks)}`),
-              td(delta(m.seven_day_stars),   `num group-sep ${cls(m.seven_day_stars)}`),
-              td(delta(m.seven_day_forks),   `num ${cls(m.seven_day_forks)}`),
-              td(delta(m.one_day_stars),     `num group-sep ${cls(m.one_day_stars)}`),
-              td(delta(m.one_day_forks),     `num ${cls(m.one_day_forks)}`),
-              td(fmtDate(m.collected_on))
-            );
-
-            growthBody.appendChild(row);
+          if (error) {
+            fetchError = error.message;
+            break;
           }
 
-          const newest = rows.map(r => r.collected_on).sort().pop()!;
-          lastRefresh.textContent = `${rows.length} repos \u00b7 last snapshot ${fmtDate(newest)}`;
+          const batch = (data ?? []) as GrowthMetricRow[];
+          fetchedRows.push(...batch);
+
+          if (batch.length < FETCH_PAGE_SIZE) {
+            break;
+          }
+        }
+
+        if (fetchError) {
+          tableError.hidden = false;
+          tableError.textContent = `Failed to load metrics: ${fetchError}`;
+        }
+
+        currentRows = fetchedRows;
+
+        if (currentRows.length === 0) {
+          emptyMsg('No snapshots yet. Run the collector and check back.');
+        } else {
+          // initial render with default sort indicator
+          sortRows(sortKey);
+
+          const newest = currentRows.map(r => r.collected_on).sort().pop()!;
+          lastRefresh.textContent = `${fmt.format(currentRows.length)} repos \u00b7 last snapshot ${fmtDate(newest)}`;
         }
       }
     </script>
