@@ -113,6 +113,28 @@ SLEEP_SECONDS=1 \
 ./scripts/bootstrap-public-repos.sh
 ```
 
+## Run Every Minute
+
+Use the minute poller script to call `collect-metrics` continuously every 60 seconds.
+
+```bash
+cd /Users/farhan/Documents/GitHub/github_repo
+npm run ingest:minute
+```
+
+Optional controls:
+
+- `INTERVAL_SECONDS`: default `60`
+- `MAX_RUNS`: default `0` (infinite)
+- `FUNCTION_NAME`: default `collect-metrics`
+
+Example (run for 30 minutes and stop):
+
+```bash
+cd /Users/farhan/Documents/GitHub/github_repo
+INTERVAL_SECONDS=60 MAX_RUNS=30 npm run ingest:minute
+```
+
 ## Query the Requested Fields
 
 ```sql
