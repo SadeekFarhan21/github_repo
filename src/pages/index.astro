@@ -1,0 +1,245 @@
+---
+import '../styles/global.css';
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>GitHub Repo Growth Tracker</title>
+    <meta
+      name="description"
+      content="Track 1d/7d/1m/3m star and fork changes for discovered public GitHub repositories."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <main>
+      <header class="header card">
+        <h1>GitHub Repo Growth Tracker</h1>
+        <p>
+          Daily snapshots run at <strong>12:00 AM UTC</strong>. Values below are <strong>changes</strong>
+          over 1 day, 7 days, 1 month, and 3 months.
+        </p>
+        <span class="badge" id="last-refresh">Waiting for data...</span>
+      </header>
+
+      <section class="card">
+        <h2>Repo Growth (Delta, Not Total Count)</h2>
+        <p>
+          Showing top repositories by 3-month stars change from
+          <code>public.repo_growth_metrics</code>.
+        </p>
+        <div id="table-error" class="error" hidden></div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Repo</th>
+                <th>Repo ID</th>
+                <th>3M Stars</th>
+                <th>3M Forks</th>
+                <th>1M Stars</th>
+                <th>1M Forks</th>
+                <th>7D Stars</th>
+                <th>7D Forks</th>
+                <th>1D Stars</th>
+                <th>1D Forks</th>
+                <th>Collected On</th>
+              </tr>
+            </thead>
+            <tbody id="growth-body">
+              <tr>
+                <td colspan="11">Loading growth metrics...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      import { createClient } from '@supabase/supabase-js';
+
+      type GrowthMetricRow = {
+        repo_id: number | null;
+        repo_owner: string;
+        repo_name: string;
+        repo_url: string;
+        collected_on: string;
+        three_month_stars: number;
+        three_month_forks: number;
+        one_month_stars: number;
+        one_month_forks: number;
+        seven_day_stars: number;
+        seven_day_forks: number;
+        one_day_stars: number;
+        one_day_forks: number;
+      };
+
+      const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+      const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+
+      const growthBodyElement = document.querySelector<HTMLTableSectionElement>('#growth-body');
+      const tableErrorElement = document.querySelector<HTMLDivElement>('#table-error');
+      const lastRefreshElement = document.querySelector<HTMLSpanElement>('#last-refresh');
+
+      if (!growthBodyElement || !tableErrorElement || !lastRefreshElement) {
+        throw new Error('Dashboard DOM is missing required elements.');
+      }
+
+      const growthBody = growthBodyElement;
+      const tableError = tableErrorElement;
+      const lastRefresh = lastRefreshElement;
+
+      const numberFormatter = new Intl.NumberFormat('en-US');
+      const formatDate = (value: string): string =>
+        new Date(`${value}T00:00:00.000Z`).toLocaleDateString(undefined, {
+          year: 'numeric',
+          month: 'short',
+          day: 'numeric'
+        });
+
+      function clearNode(node: Element): void {
+        while (node.firstChild) {
+          node.removeChild(node.firstChild);
+        }
+      }
+
+      function formatDelta(value: number): string {
+        if (value > 0) {
+          return `+${numberFormatter.format(value)}`;
+        }
+
+        return numberFormatter.format(value);
+      }
+
+      function deltaClass(value: number): string {
+        if (value > 0) return 'positive';
+        if (value < 0) return 'negative';
+        return 'neutral';
+      }
+
+      function showError(message: string): void {
+        tableError.hidden = false;
+        tableError.textContent = message;
+      }
+
+      if (!supabaseUrl || !supabaseAnonKey) {
+        clearNode(growthBody);
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 11;
+        cell.textContent =
+          'Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY in environment variables.';
+        row.appendChild(cell);
+        growthBody.appendChild(row);
+      } else {
+        const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: { persistSession: false }
+        });
+
+        const { data, error } = await supabase
+          .from('repo_growth_metrics')
+          .select(
+            'repo_id, repo_owner, repo_name, repo_url, collected_on, three_month_stars, three_month_forks, one_month_stars, one_month_forks, seven_day_stars, seven_day_forks, one_day_stars, one_day_forks'
+          )
+          .order('three_month_stars', { ascending: false })
+          .limit(250);
+
+        if (error) {
+          showError(`Failed to load repo growth metrics: ${error.message}`);
+        }
+
+        const rows = (data ?? []) as GrowthMetricRow[];
+        clearNode(growthBody);
+
+        if (rows.length === 0) {
+          const row = document.createElement('tr');
+          const cell = document.createElement('td');
+          cell.colSpan = 11;
+          cell.textContent = 'No snapshots found yet. Trigger the collector and check again.';
+          row.appendChild(cell);
+          growthBody.appendChild(row);
+        } else {
+          for (const metric of rows) {
+            const row = document.createElement('tr');
+
+            const repoCell = document.createElement('td');
+            const link = document.createElement('a');
+            link.href = metric.repo_url;
+            link.target = '_blank';
+            link.rel = 'noreferrer noopener';
+            link.textContent = `${metric.repo_owner}/${metric.repo_name}`;
+            repoCell.appendChild(link);
+
+            const repoIdCell = document.createElement('td');
+            repoIdCell.className = 'num';
+            repoIdCell.textContent = metric.repo_id ? numberFormatter.format(metric.repo_id) : '-';
+
+            const threeMonthStarsCell = document.createElement('td');
+            threeMonthStarsCell.className = `num ${deltaClass(metric.three_month_stars)}`;
+            threeMonthStarsCell.textContent = formatDelta(metric.three_month_stars);
+
+            const threeMonthForksCell = document.createElement('td');
+            threeMonthForksCell.className = `num ${deltaClass(metric.three_month_forks)}`;
+            threeMonthForksCell.textContent = formatDelta(metric.three_month_forks);
+
+            const oneMonthStarsCell = document.createElement('td');
+            oneMonthStarsCell.className = `num ${deltaClass(metric.one_month_stars)}`;
+            oneMonthStarsCell.textContent = formatDelta(metric.one_month_stars);
+
+            const oneMonthForksCell = document.createElement('td');
+            oneMonthForksCell.className = `num ${deltaClass(metric.one_month_forks)}`;
+            oneMonthForksCell.textContent = formatDelta(metric.one_month_forks);
+
+            const sevenDayStarsCell = document.createElement('td');
+            sevenDayStarsCell.className = `num ${deltaClass(metric.seven_day_stars)}`;
+            sevenDayStarsCell.textContent = formatDelta(metric.seven_day_stars);
+
+            const sevenDayForksCell = document.createElement('td');
+            sevenDayForksCell.className = `num ${deltaClass(metric.seven_day_forks)}`;
+            sevenDayForksCell.textContent = formatDelta(metric.seven_day_forks);
+
+            const oneDayStarsCell = document.createElement('td');
+            oneDayStarsCell.className = `num ${deltaClass(metric.one_day_stars)}`;
+            oneDayStarsCell.textContent = formatDelta(metric.one_day_stars);
+
+            const oneDayForksCell = document.createElement('td');
+            oneDayForksCell.className = `num ${deltaClass(metric.one_day_forks)}`;
+            oneDayForksCell.textContent = formatDelta(metric.one_day_forks);
+
+            const collectedOnCell = document.createElement('td');
+            collectedOnCell.textContent = formatDate(metric.collected_on);
+
+            row.append(
+              repoCell,
+              repoIdCell,
+              threeMonthStarsCell,
+              threeMonthForksCell,
+              oneMonthStarsCell,
+              oneMonthForksCell,
+              sevenDayStarsCell,
+              sevenDayForksCell,
+              oneDayStarsCell,
+              oneDayForksCell,
+              collectedOnCell
+            );
+
+            growthBody.appendChild(row);
+          }
+
+          const newestDate = rows
+            .map((item) => item.collected_on)
+            .sort((a, b) => b.localeCompare(a))[0];
+          lastRefresh.textContent = `Last snapshot: ${formatDate(newestDate)}`;
+        }
+      }
+    </script>
+  </body>
+</html>
