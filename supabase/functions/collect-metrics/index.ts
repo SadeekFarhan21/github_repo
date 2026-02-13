@@ -36,6 +36,26 @@ type Failure = {
   message: string;
 };
 
+function isPermanentRepoFailure(status: number, errorText: string): boolean {
+  const lower = errorText.toLowerCase();
+
+  // Gone/missing/legal blocks are permanent for this collector.
+  if (status === 404 || status === 410 || status === 451) {
+    return true;
+  }
+
+  // GitHub sometimes returns a 403 "Repository access blocked" payload.
+  if (status === 403 && lower.includes('repository access blocked')) {
+    return true;
+  }
+
+  if (status === 403 && lower.includes('"block"') && lower.includes('"reason":"unavailable"')) {
+    return true;
+  }
+
+  return false;
+}
+
 type GitHubFetchResult<T> =
   | {
       ok: true;
@@ -344,6 +364,7 @@ Deno.serve(async (request: Request) => {
 
   const collectionFailures: Failure[] = [];
   let upserted = 0;
+  let deactivatedRepos = 0;
 
   for (const repo of repositoriesToCollect) {
     const repoRef = `${repo.repo_owner}/${repo.repo_name}`;
@@ -353,6 +374,28 @@ Deno.serve(async (request: Request) => {
     );
 
     if (!repoResult.ok) {
+      if (isPermanentRepoFailure(repoResult.status, repoResult.errorText)) {
+        const { error: deactivateError } = await supabase
+          .from('tracked_repos')
+          .update({ is_active: false })
+          .eq('id', repo.tracked_repo_id);
+
+        if (deactivateError) {
+          collectionFailures.push({
+            repo: repoRef,
+            message: `Permanent GitHub failure (${repoResult.status}), and deactivation failed: ${deactivateError.message}`
+          });
+          continue;
+        }
+
+        deactivatedRepos += 1;
+        collectionFailures.push({
+          repo: repoRef,
+          message: `Permanent GitHub failure (${repoResult.status}); repo deactivated`
+        });
+        continue;
+      }
+
       collectionFailures.push({
         repo: repoRef,
         message: `GitHub API returned ${repoResult.status}: ${repoResult.errorText.slice(0, 180)}`
@@ -441,6 +484,7 @@ Deno.serve(async (request: Request) => {
       requested_batch_size: metricsBatchSize,
       processed_repositories: repositoriesToCollect.length,
       upserted_repositories: upserted,
+      deactivated_repositories: deactivatedRepos,
       failed_repositories: collectionFailures.length,
       failures: collectionFailures
     },
