@@ -1,7 +1,23 @@
 {
   "permissions": {
     "allow": [
-      "Bash(npm run build:*)"
+      "Bash(npm run build:*)",
+      "Bash(node -e:*)",
+      "Bash(node scripts/diagnose-data.mjs:*)",
+      "Bash(node scripts/backfill-star-history.js:*)",
+      "Bash(node scripts/debug-lookup.mjs:*)",
+      "Bash(node scripts/debug-backfill.mjs:*)",
+      "Bash(node scripts/debug-backfill2.mjs:*)",
+      "Bash(BACKFILL_LIMIT=20 node scripts/backfill-star-history.js:*)",
+      "Bash(node scripts/check-deltas.mjs:*)",
+      "Bash(node scripts/debug-git.mjs:*)",
+      "Bash(BACKFILL_LIMIT=5 node scripts/backfill-star-history.js:*)",
+      "Bash(node scripts/fix-large-repos.mjs:*)",
+      "Bash(BACKFILL_LIMIT=50 node scripts/backfill-star-history.js:*)",
+      "Bash(node scripts/clean-and-rerun.mjs:*)",
+      "Bash(BACKFILL_LIMIT=500 node scripts/backfill-star-history.js:*)",
+      "Bash(BACKFILL_OFFSET=326 BACKFILL_LIMIT=5000 node scripts/backfill-star-history.js:*)",
+      "Bash(BACKFILL_LIMIT=13000 node scripts/backfill-star-history.js:*)"
     ]
   }
 }
