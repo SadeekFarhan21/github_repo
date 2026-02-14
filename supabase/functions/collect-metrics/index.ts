@@ -466,6 +466,11 @@ Deno.serve(async (request: Request) => {
 
   const { data: deletedRows, error: cleanupError } = await supabase.rpc('cleanup_old_metrics');
 
+  // Refresh the materialized growth metrics table
+  const { data: refreshedRows, error: refreshError } = await supabase.rpc(
+    'refresh_repo_growth_metrics'
+  );
+
   return jsonResponse({
     ok: true,
     collected_on: collectedOn,
@@ -489,6 +494,10 @@ Deno.serve(async (request: Request) => {
       failures: collectionFailures
     },
     deleted_rows_older_than_3_months: deletedRows ?? 0,
-    cleanup_error: cleanupError?.message ?? null
+    cleanup_error: cleanupError?.message ?? null,
+    refresh: {
+      rows: refreshedRows ?? 0,
+      error: refreshError?.message ?? null
+    }
   });
 });
