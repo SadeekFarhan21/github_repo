@@ -9,14 +9,14 @@ import '../styles/global.css';
     <title>GitHub Repo Growth Tracker</title>
     <meta
       name="description"
-      content="Track 1d/7d/1m/3m star and fork changes for discovered public GitHub repositories."
+      content="Track 1d/7d/1m/3m star changes for discovered public GitHub repositories."
     />
   </head>
   <body>
     <main>
       <div class="page-header">
         <h1>GitHub Repo Growth Tracker</h1>
-        <p class="subtitle">Daily star &amp; fork deltas over 1&thinsp;day, 7&thinsp;days, 1&thinsp;month, and 3&thinsp;months. Snapshots run at 00:00 UTC.</p>
+        <p class="subtitle">Star deltas over 1&thinsp;day, 7&thinsp;days, 1&thinsp;month, and 3&thinsp;months. Snapshots run at 00:00 UTC.</p>
         <p class="meta" id="last-refresh"></p>
       </div>
 
@@ -29,19 +29,14 @@ import '../styles/global.css';
               <th data-key="repo">Repository <span class="sort-arrow"></span></th>
               <th class="num" data-key="current_stars"><svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
               <th class="num" data-key="current_forks"><svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="one_day_stars">1d <svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num" data-key="one_day_forks">1d <svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="seven_day_stars">7d <svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num" data-key="seven_day_forks">7d <svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="one_month_stars">1m <svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num" data-key="one_month_forks">1m <svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="three_month_stars">3m <svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num" data-key="three_month_forks">3m <svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th data-key="collected_on">Collected <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="one_day_stars">1d <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="seven_day_stars">7d <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="one_month_stars">1m <span class="sort-arrow"></span></th>
+              <th class="num group-sep" data-key="three_month_stars">3m <span class="sort-arrow"></span></th>
             </tr>
           </thead>
           <tbody id="growth-body">
-            <tr><td class="msg-cell" colspan="12">Loading&hellip;</td></tr>
+            <tr><td class="msg-cell" colspan="7">Loading&hellip;</td></tr>
           </tbody>
         </table>
       </div>
@@ -61,17 +56,12 @@ import '../styles/global.css';
         repo_owner: string;
         repo_name: string;
         repo_url: string;
-        collected_on: string;
         current_stars: number;
         current_forks: number;
         one_day_stars: number;
-        one_day_forks: number;
         seven_day_stars: number;
-        seven_day_forks: number;
         one_month_stars: number;
-        one_month_forks: number;
         three_month_stars: number;
-        three_month_forks: number;
       };
 
       const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
@@ -88,21 +78,16 @@ import '../styles/global.css';
 
       const fmt = new Intl.NumberFormat('en-US');
       const PAGE_SIZE = 100;
-      const COL_SPAN = 12;
+      const COL_SPAN = 7;
 
       const sortKeyToColumn: Record<string, string> = {
         repo: 'repo_owner',
-        collected_on: 'collected_on',
         current_stars: 'current_stars',
         current_forks: 'current_forks',
         one_day_stars: 'one_day_stars',
-        one_day_forks: 'one_day_forks',
         seven_day_stars: 'seven_day_stars',
-        seven_day_forks: 'seven_day_forks',
         one_month_stars: 'one_month_stars',
-        one_month_forks: 'one_month_forks',
         three_month_stars: 'three_month_stars',
-        three_month_forks: 'three_month_forks',
       };
 
       let sortKey = 'current_stars';
@@ -110,12 +95,6 @@ import '../styles/global.css';
       let currentPage = 0;
       let totalRows: number | null = null;
       let supabase: ReturnType<typeof createClient> | null = null;
-
-      function fmtDate(d: string): string {
-        return new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, {
-          year: 'numeric', month: 'short', day: 'numeric'
-        });
-      }
 
       function delta(v: number): string {
         return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
@@ -181,14 +160,9 @@ import '../styles/global.css';
             tdEl(hasCurrentCols ? fmt.format(m.current_stars) : '\u2013', 'num'),
             tdEl(hasCurrentCols ? fmt.format(m.current_forks) : '\u2013', 'num'),
             tdEl(delta(m.one_day_stars),       `num group-sep ${cls(m.one_day_stars)}`),
-            tdEl(delta(m.one_day_forks),       `num ${cls(m.one_day_forks)}`),
             tdEl(delta(m.seven_day_stars),     `num group-sep ${cls(m.seven_day_stars)}`),
-            tdEl(delta(m.seven_day_forks),     `num ${cls(m.seven_day_forks)}`),
             tdEl(delta(m.one_month_stars),     `num group-sep ${cls(m.one_month_stars)}`),
-            tdEl(delta(m.one_month_forks),     `num ${cls(m.one_month_forks)}`),
-            tdEl(delta(m.three_month_stars),   `num group-sep ${cls(m.three_month_stars)}`),
-            tdEl(delta(m.three_month_forks),   `num ${cls(m.three_month_forks)}`),
-            tdEl(fmtDate(m.collected_on))
+            tdEl(delta(m.three_month_stars),   `num group-sep ${cls(m.three_month_stars)}`)
           );
 
           growthBody.appendChild(row);
@@ -209,10 +183,7 @@ import '../styles/global.css';
         nextBtn.disabled = currentPage >= totalPages - 1;
       }
 
-      // Columns to select — try new schema first, fall back to old
-      const newCols = 'repo_id, repo_owner, repo_name, repo_url, collected_on, current_stars, current_forks, one_day_stars, one_day_forks, seven_day_stars, seven_day_forks, one_month_stars, one_month_forks, three_month_stars, three_month_forks';
-      const oldCols = 'repo_id, repo_owner, repo_name, repo_url, collected_on, one_day_stars, one_day_forks, seven_day_stars, seven_day_forks, one_month_stars, one_month_forks, three_month_stars, three_month_forks';
-      let useCols = newCols;
+      const selectCols = 'repo_id, repo_owner, repo_name, repo_url, current_stars, current_forks, one_day_stars, seven_day_stars, one_month_stars, three_month_stars';
 
       async function fetchPage() {
         if (!supabase) return;
@@ -222,15 +193,11 @@ import '../styles/global.css';
         const from = currentPage * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
 
-        // Fall back sort key if current_stars/forks not available yet
         let col = sortKeyToColumn[sortKey] || sortKey;
-        if (useCols === oldCols && (col === 'current_stars' || col === 'current_forks')) {
-          col = 'three_month_stars';
-        }
 
         let query = supabase
           .from('repo_growth_metrics')
-          .select(useCols, { count: 'exact' })
+          .select(selectCols, { count: 'exact' })
           .order(col, { ascending: sortAsc });
 
         if (col !== 'repo_owner') {
@@ -238,31 +205,7 @@ import '../styles/global.css';
         }
         query = query.order('repo_name', { ascending: true });
 
-        let { data, error, count } = await query.range(from, to);
-
-        // If new columns don't exist yet, retry with old schema
-        if (error && useCols === newCols) {
-          useCols = oldCols;
-          if (sortKey === 'current_stars' || sortKey === 'current_forks') {
-            sortKey = 'three_month_stars';
-          }
-          col = sortKeyToColumn[sortKey] || sortKey;
-
-          let retryQuery = supabase
-            .from('repo_growth_metrics')
-            .select(useCols, { count: 'exact' })
-            .order(col, { ascending: sortAsc });
-
-          if (col !== 'repo_owner') {
-            retryQuery = retryQuery.order('repo_owner', { ascending: true });
-          }
-          retryQuery = retryQuery.order('repo_name', { ascending: true });
-
-          const retry = await retryQuery.range(from, to);
-          data = retry.data;
-          error = retry.error;
-          count = retry.count;
-        }
+        const { data, error, count } = await query.range(from, to);
 
         if (error) {
           tableError.hidden = false;
@@ -284,8 +227,7 @@ import '../styles/global.css';
         updateSortArrows();
 
         if (totalRows !== null && lastRefresh.textContent === '') {
-          const newest = rows.map(r => r.collected_on).sort().pop();
-          lastRefresh.textContent = `${fmt.format(totalRows)} repos` + (newest ? ` \u00b7 last snapshot ${fmtDate(newest)}` : '');
+          lastRefresh.textContent = `${fmt.format(totalRows)} repos tracked`;
         }
       }
 
@@ -297,7 +239,7 @@ import '../styles/global.css';
             sortAsc = !sortAsc;
           } else {
             sortKey = key;
-            sortAsc = (key === 'repo' || key === 'collected_on') ? true : false;
+            sortAsc = key === 'repo' ? true : false;
           }
           currentPage = 0;
           fetchPage();
