@@ -294,34 +294,58 @@ function starsAsOf(sortedDates, asOfDate) {
 }
 
 async function main() {
-  // Fetch repos that have today's snapshot but need backfill.
+  // Fetch repos that have the most recent snapshot but need backfill.
   // Order by stars DESC so popular repos get done first.
-  console.log('Finding repos that need backfill (have today\'s data but no historical)...');
+  console.log('Finding repos that need backfill...');
 
-  // First get repos with today's snapshot, ordered by star count desc
-  let allRepos = [];
+  // Find the most recent collection dates (there may be multiple if collection
+  // is in progress — e.g., 275 repos on Feb 20 and 12874 on Feb 17)
+  const { data: recentDates } = await supabase
+    .from('repo_daily_metrics')
+    .select('collected_on')
+    .order('collected_on', { ascending: false })
+    .limit(1);
+
+  const latestDate = recentDates?.[0]?.collected_on || today;
+  console.log(`Latest collection date: ${latestDate}`);
+
+  // Get ALL repos with a recent snapshot (last 7 days), keeping only the
+  // most recent row per repo. This ensures we don't miss repos whose latest
+  // data is a few days old.
+  const cutoffDate = daysAgo(7);
+  let rawRows = [];
   let from = 0;
   const pageSize = 1000;
 
   while (true) {
     const { data, error } = await supabase
       .from('repo_daily_metrics')
-      .select('tracked_repo_id, stars, forks')
-      .eq('collected_on', today)
+      .select('tracked_repo_id, stars, forks, collected_on')
+      .gte('collected_on', cutoffDate)
       .order('stars', { ascending: false })
       .range(from, from + pageSize - 1);
 
     if (error) {
-      console.error('Failed to fetch today\'s metrics:', error.message);
+      console.error('Failed to fetch metrics:', error.message);
       process.exit(1);
     }
 
-    allRepos.push(...data);
+    rawRows.push(...data);
     if (data.length < pageSize) break;
     from += pageSize;
   }
 
-  console.log(`Found ${allRepos.length} repos with today's data.`);
+  // Deduplicate: keep only the most recent row per tracked_repo_id
+  const repoMap = new Map();
+  for (const row of rawRows) {
+    const existing = repoMap.get(row.tracked_repo_id);
+    if (!existing || row.collected_on > existing.collected_on) {
+      repoMap.set(row.tracked_repo_id, row);
+    }
+  }
+  const allRepos = [...repoMap.values()].sort((a, b) => b.stars - a.stars);
+
+  console.log(`Found ${allRepos.length} repos with recent data (since ${cutoffDate}).`);
 
   // Filter to only repos that DON'T already have all 4 backfill dates
   // Use small batches because UUIDs in .in() create very long URLs

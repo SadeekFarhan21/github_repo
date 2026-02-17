@@ -17,7 +17,20 @@
       "Bash(node scripts/clean-and-rerun.mjs:*)",
       "Bash(BACKFILL_LIMIT=500 node scripts/backfill-star-history.js:*)",
       "Bash(BACKFILL_OFFSET=326 BACKFILL_LIMIT=5000 node scripts/backfill-star-history.js:*)",
-      "Bash(BACKFILL_LIMIT=13000 node scripts/backfill-star-history.js:*)"
+      "Bash(BACKFILL_LIMIT=13000 node scripts/backfill-star-history.js:*)",
+      "Bash(node scripts/refresh-metrics.mjs:*)",
+      "Bash(node /Users/farhan/Documents/GitHub/github_repo/scripts/check-coverage.mjs:*)",
+      "Bash(BACKFILL_LIMIT=13500 node scripts/backfill-star-history.js:*)",
+      "Bash(BACKFILL_LIMIT=13500 node:*)",
+      "Bash(kill:*)",
+      "Bash(node scripts/discover-popular-repos.js:*)",
+      "Bash(SKIP_BACKFILL=true MAX_PAGES=2 node:*)",
+      "Bash(SKIP_BACKFILL=true node:*)",
+      "Bash(MIN_STARS=500 SKIP_BACKFILL=true node:*)",
+      "Bash(BACKFILL_LIMIT=15000 node:*)",
+      "Bash(npx astro build:*)",
+      "Bash(npx astro dev:*)",
+      "Bash(curl:*)"
     ]
   }
 }
