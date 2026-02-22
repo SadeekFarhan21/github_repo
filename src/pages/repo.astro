@@ -1,0 +1,866 @@
+---
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Repo Signal Analysis" active="repo">
+  <div id="loading" class="msg-cell" style="padding:48px 0; text-align:center; color:#8b949e;">Analyzing repo&hellip;</div>
+  <div id="repo-detail" hidden>
+    <!-- Header -->
+    <div class="repo-header">
+      <div class="repo-title-row">
+        <h1 id="repo-full-name"></h1>
+        <button id="watch-btn" class="watchlist-btn" style="font-size:22px;">☆</button>
+        <a id="gh-link" href="#" target="_blank" rel="noreferrer" class="gh-button">View on GitHub ↗</a>
+      </div>
+      <p id="repo-desc" class="repo-desc"></p>
+      <div id="repo-topics" class="repo-topics"></div>
+      <div class="repo-meta-row" id="repo-meta-row"></div>
+    </div>
+
+    <!-- Verdict Banner -->
+    <div id="verdict-banner" class="verdict-banner"></div>
+
+    <!-- Signal Cards -->
+    <div class="signal-grid" id="signal-grid"></div>
+
+    <!-- Investment Thesis -->
+    <div class="thesis-section" id="thesis-section">
+      <h2>Investment Thesis</h2>
+      <div class="thesis-box">
+        <div class="thesis-label">Why this matters</div>
+        <ul class="thesis-bullets" id="thesis-list"></ul>
+      </div>
+    </div>
+
+    <!-- Red Flags / Green Flags -->
+    <div class="red-flags-section" id="flags-section">
+      <h2>Signal Checklist</h2>
+      <div class="flag-list" id="flag-list"></div>
+    </div>
+
+    <!-- Two-column: Chart + Activity -->
+    <div class="two-col">
+      <div class="two-col-main">
+        <div class="chart-section">
+          <h2>Star History</h2>
+          <div class="chart-container">
+            <canvas id="star-chart" width="800" height="300"></canvas>
+          </div>
+        </div>
+      </div>
+      <div class="two-col-side">
+        <div class="activity-section" id="activity-section">
+          <h2>Activity Signals</h2>
+          <div id="activity-list" class="activity-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Competitive Landscape -->
+    <div class="detail-table-section" id="comp-section" hidden>
+      <h2>Similar Repos (by topic)</h2>
+      <p class="subtitle" style="margin-bottom:12px;">Other repos in the same space — see how this one stacks up.</p>
+      <div class="comp-grid" id="comp-grid"></div>
+    </div>
+
+    <!-- Growth Breakdown -->
+    <div class="detail-table-section">
+      <h2>Growth Breakdown</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="text-align:left">Period</th>
+              <th class="num">Stars gained</th>
+              <th class="num">Growth rate</th>
+              <th class="num">Stars/day</th>
+              <th style="text-align:left">Trend</th>
+            </tr>
+          </thead>
+          <tbody id="growth-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Daily Metrics Table -->
+    <div class="detail-table-section">
+      <h2>Raw Snapshots</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="text-align:left">Date</th>
+              <th class="num">Stars</th>
+              <th class="num">Forks</th>
+              <th class="num">Change</th>
+            </tr>
+          </thead>
+          <tbody id="daily-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div id="error-box" class="error-box" hidden></div>
+
+  <script>
+    import { createClient } from '@supabase/supabase-js';
+
+    const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+    const fmt = new Intl.NumberFormat('en-US');
+    const pct = (v: number) => v.toFixed(1) + '%';
+
+    const params = new URLSearchParams(window.location.search);
+    const owner = params.get('owner');
+    const name = params.get('name');
+
+    const loadingEl = document.getElementById('loading')!;
+    const detailEl = document.getElementById('repo-detail')!;
+    const errorEl = document.getElementById('error-box')!;
+
+    // Watchlist helpers
+    function getWatchlist(): string[] {
+      try { return JSON.parse(localStorage.getItem('repo_watchlist') || '[]'); } catch { return []; }
+    }
+    function toggleWatch(repoKey: string) {
+      const wl = getWatchlist();
+      const idx = wl.indexOf(repoKey);
+      if (idx >= 0) wl.splice(idx, 1); else wl.push(repoKey);
+      localStorage.setItem('repo_watchlist', JSON.stringify(wl));
+    }
+    function isWatched(repoKey: string): boolean {
+      return getWatchlist().includes(repoKey);
+    }
+
+    function showError(msg: string) {
+      loadingEl.hidden = true;
+      errorEl.hidden = false;
+      errorEl.textContent = msg;
+    }
+
+    function delta(v: number): string {
+      return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
+    }
+    function cls(v: number): string {
+      if (v > 0) return 'positive';
+      if (v < 0) return 'negative';
+      return 'neutral';
+    }
+
+    if (!owner || !name) {
+      showError('Missing repo owner or name.');
+    } else if (!supabaseUrl || !supabaseAnonKey) {
+      showError('Missing Supabase configuration.');
+    } else {
+      const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false }
+      });
+
+      (async () => {
+        try {
+          // 1. Growth metrics from our DB
+          const { data: growth, error: gErr } = await supabase
+            .from('repo_growth_metrics')
+            .select('*')
+            .eq('repo_owner', owner)
+            .eq('repo_name', name)
+            .single();
+
+          if (gErr || !growth) {
+            showError(`Repo ${owner}/${name} not found in growth metrics.`);
+            return;
+          }
+
+          // 2. Daily snapshots
+          const { data: tracked } = await supabase
+            .from('tracked_repos')
+            .select('id')
+            .eq('repo_owner', owner)
+            .eq('repo_name', name)
+            .single();
+
+          let dailySnapshots: { collected_on: string; stars: number; forks: number }[] = [];
+          if (tracked) {
+            const { data: daily } = await supabase
+              .from('repo_daily_metrics')
+              .select('collected_on, stars, forks')
+              .eq('tracked_repo_id', tracked.id)
+              .order('collected_on', { ascending: true });
+            dailySnapshots = daily || [];
+          }
+
+          // 3. GitHub API — repo info + recent activity
+          let ghInfo: any = null;
+          let recentCommits: any[] = [];
+          let contributors: any[] = [];
+          let openPRs = 0;
+          let recentReleases: any[] = [];
+
+          try {
+            const ghHeaders = { 'Accept': 'application/vnd.github+json' };
+            const [repoResp, commitsResp, contribResp, prResp, releasesResp] = await Promise.allSettled([
+              fetch(`https://api.github.com/repos/${owner}/${name}`, { headers: ghHeaders }),
+              fetch(`https://api.github.com/repos/${owner}/${name}/commits?per_page=30`, { headers: ghHeaders }),
+              fetch(`https://api.github.com/repos/${owner}/${name}/contributors?per_page=10`, { headers: ghHeaders }),
+              fetch(`https://api.github.com/repos/${owner}/${name}/pulls?state=open&per_page=1`, { headers: ghHeaders }),
+              fetch(`https://api.github.com/repos/${owner}/${name}/releases?per_page=5`, { headers: ghHeaders }),
+            ]);
+
+            if (repoResp.status === 'fulfilled' && repoResp.value.ok)
+              ghInfo = await repoResp.value.json();
+            if (commitsResp.status === 'fulfilled' && commitsResp.value.ok)
+              recentCommits = await commitsResp.value.json();
+            if (contribResp.status === 'fulfilled' && contribResp.value.ok)
+              contributors = await contribResp.value.json();
+            if (prResp.status === 'fulfilled' && prResp.value.ok) {
+              const prData = await prResp.value.json();
+              openPRs = prData.length;
+            }
+            if (releasesResp.status === 'fulfilled' && releasesResp.value.ok)
+              recentReleases = await releasesResp.value.json();
+          } catch { /* non-critical */ }
+
+          // ── Compute investment signals ──
+          const stars = growth.current_stars;
+          const forks = growth.current_forks;
+          const d1 = growth.one_day_stars;
+          const d7 = growth.seven_day_stars;
+          const d1m = growth.one_month_stars;
+          const d3m = growth.three_month_stars;
+
+          const rate7d = stars > 0 ? (d7 / stars) * 100 : 0;
+          const rate1m = stars > 0 ? (d1m / stars) * 100 : 0;
+          const rate3m = stars > 0 ? (d3m / stars) * 100 : 0;
+
+          const weeklyFrom1m = d1m > 0 ? d1m / 4.3 : 0;
+          const acceleration = weeklyFrom1m > 0 ? ((d7 / weeklyFrom1m) - 1) * 100 : 0;
+
+          const starsPerDay7d = d7 / 7;
+          const starsPerDay1m = d1m / 30;
+          const starsPerDay3m = d3m / 90;
+
+          const projected6m = Math.round(stars + starsPerDay7d * 180);
+
+          const createdAt = ghInfo?.created_at ? new Date(ghInfo.created_at) : null;
+          const ageMonths = createdAt ? Math.max(1, Math.round((Date.now() - createdAt.getTime()) / (30.44 * 24 * 60 * 60 * 1000))) : null;
+          const starsPerMonth = ageMonths ? Math.round(stars / ageMonths) : null;
+
+          const lastCommitDate = recentCommits[0]?.commit?.author?.date
+            ? new Date(recentCommits[0].commit.author.date) : null;
+          const daysSinceCommit = lastCommitDate
+            ? Math.round((Date.now() - lastCommitDate.getTime()) / (24*60*60*1000)) : null;
+
+          const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+          const commitsLast30d = recentCommits.filter(c => {
+            const d = c.commit?.author?.date;
+            return d && new Date(d) >= thirtyDaysAgo;
+          }).length;
+
+          const lastRelease = recentReleases[0];
+          const lastReleaseDate = lastRelease?.published_at ? new Date(lastRelease.published_at) : null;
+          const daysSinceRelease = lastReleaseDate
+            ? Math.round((Date.now() - lastReleaseDate.getTime()) / (24*60*60*1000)) : null;
+
+          const forkStarRatio = stars > 0 ? (forks / stars) * 100 : 0;
+
+          // Number of unique contributors
+          const numContributors = contributors.length;
+
+          // ── Verdict scoring ──
+          type Signal = { positive: boolean; weight: number; label: string };
+          const signals: Signal[] = [];
+
+          if (rate7d > 2) signals.push({ positive: true, weight: 3, label: 'Strong weekly growth rate' });
+          else if (rate7d > 0.5) signals.push({ positive: true, weight: 1, label: 'Moderate weekly growth' });
+          else signals.push({ positive: false, weight: 1, label: 'Low weekly growth' });
+
+          if (acceleration > 20) signals.push({ positive: true, weight: 3, label: 'Rapid acceleration' });
+          else if (acceleration > 0) signals.push({ positive: true, weight: 1, label: 'Slight acceleration' });
+          else if (acceleration < -30) signals.push({ positive: false, weight: 2, label: 'Decelerating fast' });
+
+          if (daysSinceCommit !== null && daysSinceCommit <= 7) signals.push({ positive: true, weight: 2, label: 'Recent commits (active dev)' });
+          else if (daysSinceCommit !== null && daysSinceCommit > 90) signals.push({ positive: false, weight: 3, label: 'Stale — no commits in 90+ days' });
+
+          if (commitsLast30d >= 10) signals.push({ positive: true, weight: 2, label: 'High commit frequency' });
+          else if (commitsLast30d === 0) signals.push({ positive: false, weight: 2, label: 'Zero commits this month' });
+
+          if (ageMonths && ageMonths <= 12 && stars >= 500) signals.push({ positive: true, weight: 3, label: 'Young repo with strong traction' });
+          if (ageMonths && ageMonths <= 6 && stars >= 1000) signals.push({ positive: true, weight: 3, label: 'Explosive early growth' });
+
+          // Contributor diversity
+          if (numContributors >= 5) signals.push({ positive: true, weight: 2, label: 'Multiple contributors (not solo project)' });
+          else if (numContributors <= 1) signals.push({ positive: false, weight: 1, label: 'Single contributor — bus factor risk' });
+
+          // Fork engagement
+          if (forkStarRatio > 20) signals.push({ positive: true, weight: 1, label: 'High fork ratio — devs building on it' });
+
+          const totalWeight = signals.reduce((s, x) => s + x.weight, 0);
+          const positiveWeight = signals.filter(s => s.positive).reduce((s, x) => s + x.weight, 0);
+          const score = totalWeight > 0 ? (positiveWeight / totalWeight) * 100 : 50;
+
+          let verdictLevel: string;
+          let verdictText: string;
+          let verdictDesc: string;
+
+          if (score >= 75) {
+            verdictLevel = 'strong';
+            verdictText = 'Strong breakout signal';
+            verdictDesc = 'Multiple indicators of rapid, accelerating growth with active development. Worth a deep look for investment.';
+          } else if (score >= 55) {
+            verdictLevel = 'moderate';
+            verdictText = 'Moderate growth signal';
+            verdictDesc = 'Growing steadily with some positive signals. Monitor for acceleration before committing.';
+          } else if (score >= 35) {
+            verdictLevel = 'weak';
+            verdictText = 'Weak signal';
+            verdictDesc = 'Limited growth indicators. May be stable but not showing breakout potential right now.';
+          } else {
+            verdictLevel = 'none';
+            verdictText = 'No breakout signal';
+            verdictDesc = 'Not showing meaningful growth momentum. Could be dormant or fully mature.';
+          }
+
+          // ── Render everything ──
+          loadingEl.hidden = true;
+          detailEl.hidden = false;
+
+          document.title = `${owner}/${name} — Signal Analysis`;
+
+          // Header
+          const fullNameEl = document.getElementById('repo-full-name')!;
+          const ownerSpan = document.createElement('span');
+          ownerSpan.className = 'repo-owner-part';
+          ownerSpan.textContent = owner + '/';
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = name;
+          fullNameEl.appendChild(ownerSpan);
+          fullNameEl.appendChild(nameSpan);
+
+          // Watchlist button
+          const repoKey = `${owner}/${name}`;
+          const watchBtn = document.getElementById('watch-btn')!;
+          watchBtn.textContent = isWatched(repoKey) ? '\u2605' : '\u2606';
+          watchBtn.classList.toggle('watched', isWatched(repoKey));
+          watchBtn.addEventListener('click', () => {
+            toggleWatch(repoKey);
+            watchBtn.textContent = isWatched(repoKey) ? '\u2605' : '\u2606';
+            watchBtn.classList.toggle('watched', isWatched(repoKey));
+          });
+
+          (document.getElementById('gh-link') as HTMLAnchorElement).href = `https://github.com/${owner}/${name}`;
+
+          const descEl = document.getElementById('repo-desc')!;
+          if (ghInfo?.description) descEl.textContent = ghInfo.description;
+          else descEl.style.display = 'none';
+
+          const topicsEl = document.getElementById('repo-topics')!;
+          if (ghInfo?.topics?.length) {
+            for (const t of ghInfo.topics.slice(0, 10)) {
+              const tag = document.createElement('span');
+              tag.className = 'topic-tag';
+              tag.textContent = t;
+              topicsEl.appendChild(tag);
+            }
+          }
+
+          const metaRow = document.getElementById('repo-meta-row')!;
+          const metaItems: string[] = [];
+          if (ghInfo?.language) metaItems.push(ghInfo.language);
+          if (ghInfo?.license?.spdx_id && ghInfo.license.spdx_id !== 'NOASSERTION')
+            metaItems.push(ghInfo.license.spdx_id);
+          if (ageMonths) metaItems.push(`${ageMonths} months old`);
+          if (ghInfo?.open_issues_count !== undefined)
+            metaItems.push(`${fmt.format(ghInfo.open_issues_count)} open issues`);
+          if (numContributors > 0)
+            metaItems.push(`${numContributors}+ contributors`);
+          metaRow.innerHTML = metaItems
+            .map(item => `<span class="repo-meta-item">${item}</span>`)
+            .join('');
+
+          // Verdict banner
+          const verdictEl = document.getElementById('verdict-banner')!;
+          verdictEl.className = `verdict-banner verdict-${verdictLevel}`;
+          verdictEl.innerHTML = `
+            <div class="verdict-score">${Math.round(score)}</div>
+            <div class="verdict-text">
+              <strong>${verdictText}</strong>
+              <span>${verdictDesc}</span>
+            </div>
+          `;
+
+          // Signal cards
+          const signalGrid = document.getElementById('signal-grid')!;
+          const signalCards = [
+            {
+              label: 'Stars',
+              value: fmt.format(stars),
+              sub: starsPerMonth ? `~${fmt.format(starsPerMonth)}/mo avg` : '',
+            },
+            {
+              label: '7d Growth',
+              value: delta(d7),
+              sub: `${pct(rate7d)} of total`,
+              cls: cls(d7),
+            },
+            {
+              label: 'Acceleration',
+              value: acceleration > 0 ? `+${pct(acceleration)}` : pct(acceleration),
+              sub: acceleration > 20 ? 'Speeding up fast' : acceleration > 0 ? 'Speeding up' : acceleration < -10 ? 'Slowing down' : 'Steady',
+              cls: acceleration > 10 ? 'positive' : acceleration < -10 ? 'negative' : 'neutral',
+            },
+            {
+              label: '6mo Projection',
+              value: fmt.format(projected6m),
+              sub: `at ${starsPerDay7d.toFixed(0)} stars/day`,
+            },
+            {
+              label: '1 Month',
+              value: delta(d1m),
+              sub: `${pct(rate1m)} • ${starsPerDay1m.toFixed(1)}/day`,
+              cls: cls(d1m),
+            },
+            {
+              label: '3 Months',
+              value: delta(d3m),
+              sub: `${pct(rate3m)} • ${starsPerDay3m.toFixed(1)}/day`,
+              cls: cls(d3m),
+            },
+          ];
+
+          for (const s of signalCards) {
+            const card = document.createElement('div');
+            card.className = 'stat-card';
+            card.innerHTML = `
+              <div class="stat-label">${s.label}</div>
+              <div class="stat-value ${s.cls || ''}">${s.value}</div>
+              ${s.sub ? `<div class="stat-sub">${s.sub}</div>` : ''}
+            `;
+            signalGrid.appendChild(card);
+          }
+
+          // ── Investment Thesis ──
+          const thesisList = document.getElementById('thesis-list')!;
+          const thesisPoints: string[] = [];
+
+          if (ageMonths && ageMonths <= 12 && stars >= 1000) {
+            thesisPoints.push(`Gained ${fmt.format(stars)} stars in just ${ageMonths} months — rapid organic traction signals strong product-market fit.`);
+          } else if (stars >= 5000) {
+            thesisPoints.push(`${fmt.format(stars)} stars indicates established developer mindshare in this category.`);
+          }
+
+          if (d7 > 0 && acceleration > 20) {
+            thesisPoints.push(`Growth is accelerating — this week's pace is ${acceleration.toFixed(0)}% faster than the monthly average, suggesting a viral moment or inflection point.`);
+          } else if (d7 > 0 && acceleration > 0) {
+            thesisPoints.push(`Steady acceleration with ${delta(d7)} stars this week, growing ${acceleration.toFixed(0)}% faster than the monthly average.`);
+          }
+
+          if (starsPerDay7d >= 10) {
+            thesisPoints.push(`Gaining ~${starsPerDay7d.toFixed(0)} stars/day — projecting ${fmt.format(projected6m)} stars in 6 months at current velocity.`);
+          }
+
+          if (forkStarRatio > 15) {
+            thesisPoints.push(`Fork-to-star ratio of ${forkStarRatio.toFixed(0)}% suggests developers are actively building on this — a sign of platform potential.`);
+          }
+
+          if (numContributors >= 5 && commitsLast30d >= 10) {
+            thesisPoints.push(`Active development from ${numContributors}+ contributors with ${commitsLast30d}+ commits this month — not a one-person project.`);
+          }
+
+          if (daysSinceRelease !== null && daysSinceRelease <= 30) {
+            thesisPoints.push(`Recent release (${daysSinceRelease}d ago) indicates active maintenance and iteration cadence.`);
+          }
+
+          if (thesisPoints.length === 0) {
+            thesisPoints.push('Limited data for a strong thesis. Monitor growth trends over the next 2-4 weeks for clearer signals.');
+          }
+
+          for (const point of thesisPoints) {
+            const li = document.createElement('li');
+            li.textContent = point;
+            thesisList.appendChild(li);
+          }
+
+          // ── Red Flags / Green Flags ──
+          const flagList = document.getElementById('flag-list')!;
+          type Flag = { level: 'ok' | 'warning' | 'danger'; title: string; detail: string };
+          const flags: Flag[] = [];
+
+          // Green flags
+          if (daysSinceCommit !== null && daysSinceCommit <= 7) {
+            flags.push({ level: 'ok', title: 'Active development', detail: `Last commit ${daysSinceCommit === 0 ? 'today' : daysSinceCommit + 'd ago'}` });
+          }
+          if (numContributors >= 3) {
+            flags.push({ level: 'ok', title: 'Team project', detail: `${numContributors}+ contributors involved` });
+          }
+          if (acceleration > 10) {
+            flags.push({ level: 'ok', title: 'Accelerating growth', detail: `Weekly pace is ${acceleration.toFixed(0)}% above monthly average` });
+          }
+          if (ghInfo?.license?.spdx_id && ghInfo.license.spdx_id !== 'NOASSERTION') {
+            flags.push({ level: 'ok', title: 'Licensed', detail: `${ghInfo.license.spdx_id} — clear open-source terms` });
+          }
+          if (daysSinceRelease !== null && daysSinceRelease <= 60) {
+            flags.push({ level: 'ok', title: 'Regular releases', detail: `Latest release ${daysSinceRelease}d ago (${lastRelease?.tag_name || ''})` });
+          }
+
+          // Warnings
+          if (numContributors <= 1) {
+            flags.push({ level: 'warning', title: 'Solo developer', detail: 'Bus factor of 1 — risky if this person stops maintaining' });
+          }
+          if (daysSinceCommit !== null && daysSinceCommit > 30 && daysSinceCommit <= 90) {
+            flags.push({ level: 'warning', title: 'Development slowing', detail: `No commits in ${daysSinceCommit} days` });
+          }
+          if (acceleration < -30) {
+            flags.push({ level: 'warning', title: 'Growth decelerating', detail: `Weekly pace is ${Math.abs(acceleration).toFixed(0)}% below monthly average` });
+          }
+          if (!ghInfo?.license?.spdx_id || ghInfo.license.spdx_id === 'NOASSERTION') {
+            flags.push({ level: 'warning', title: 'No license', detail: 'Unclear licensing could deter enterprise adoption' });
+          }
+          if (ghInfo?.archived) {
+            flags.push({ level: 'danger', title: 'Archived repository', detail: 'This repo has been archived — no longer actively maintained' });
+          }
+
+          // Danger flags
+          if (daysSinceCommit !== null && daysSinceCommit > 90) {
+            flags.push({ level: 'danger', title: 'Potentially abandoned', detail: `No commits in ${daysSinceCommit} days — check if project is still alive` });
+          }
+          if (d7 < 0) {
+            flags.push({ level: 'danger', title: 'Losing stars', detail: `Lost ${Math.abs(d7)} stars this week — negative sentiment signal` });
+          }
+
+          // Sort: dangers first, then warnings, then ok
+          const flagOrder: Record<string, number> = { danger: 0, warning: 1, ok: 2 };
+          flags.sort((a, b) => flagOrder[a.level] - flagOrder[b.level]);
+
+          for (const f of flags) {
+            const item = document.createElement('div');
+            item.className = `flag-item flag-${f.level}`;
+            const icon = f.level === 'ok' ? '<span style="color:var(--green)">&#10003;</span>' : f.level === 'warning' ? '<span style="color:var(--amber)">!</span>' : '<span style="color:var(--red)">&#10007;</span>';
+            item.innerHTML = `
+              <span class="flag-icon">${icon}</span>
+              <div class="flag-text">
+                <strong>${f.title}</strong>
+                <span>${f.detail}</span>
+              </div>
+            `;
+            flagList.appendChild(item);
+          }
+
+          // Activity signals list
+          const actList = document.getElementById('activity-list')!;
+          const actItems: { icon: string; label: string; value: string; good: boolean | null }[] = [];
+
+          if (daysSinceCommit !== null) {
+            actItems.push({
+              icon: daysSinceCommit <= 7 ? 'positive' : daysSinceCommit > 90 ? 'negative' : 'neutral',
+              label: 'Last commit',
+              value: daysSinceCommit === 0 ? 'Today' : `${daysSinceCommit}d ago`,
+              good: daysSinceCommit <= 7,
+            });
+          }
+
+          actItems.push({
+            icon: commitsLast30d >= 10 ? 'positive' : commitsLast30d === 0 ? 'negative' : 'neutral',
+            label: 'Commits (30d)',
+            value: `${commitsLast30d}+`,
+            good: commitsLast30d >= 10,
+          });
+
+          if (daysSinceRelease !== null) {
+            actItems.push({
+              icon: daysSinceRelease <= 30 ? 'positive' : daysSinceRelease > 180 ? 'negative' : 'neutral',
+              label: 'Last release',
+              value: daysSinceRelease === 0 ? 'Today' : `${daysSinceRelease}d ago`,
+              good: daysSinceRelease <= 30,
+            });
+          }
+
+          if (lastRelease?.tag_name) {
+            actItems.push({ icon: 'neutral', label: 'Latest version', value: lastRelease.tag_name, good: null });
+          }
+
+          actItems.push({
+            icon: forkStarRatio > 15 ? 'positive' : 'neutral',
+            label: 'Fork ratio',
+            value: `${forkStarRatio.toFixed(1)}%`,
+            good: forkStarRatio > 15,
+          });
+
+          if (ghInfo?.subscribers_count !== undefined) {
+            actItems.push({ icon: 'neutral', label: 'Watchers', value: fmt.format(ghInfo.subscribers_count), good: null });
+          }
+
+          actItems.push({
+            icon: numContributors >= 5 ? 'positive' : numContributors <= 1 ? 'negative' : 'neutral',
+            label: 'Contributors',
+            value: `${numContributors}+`,
+            good: numContributors >= 5,
+          });
+
+          for (const item of actItems) {
+            const row = document.createElement('div');
+            row.className = 'activity-row';
+            const dot = item.good === true ? '<span style="color:var(--green)">&#9679;</span>' : item.good === false ? '<span style="color:var(--amber)">&#9679;</span>' : '<span style="color:var(--text-tertiary)">&#9679;</span>';
+            row.innerHTML = `
+              <span class="activity-dot">${dot}</span>
+              <span class="activity-label">${item.label}</span>
+              <span class="activity-value">${item.value}</span>
+            `;
+            actList.appendChild(row);
+          }
+
+          // ── Competitive Landscape ──
+          // Search for repos with similar topics
+          if (ghInfo?.topics?.length > 0) {
+            const mainTopic = ghInfo.topics[0];
+            // Fetch repos with similar names/growth in same topic area
+            const { data: similar } = await supabase
+              .from('repo_growth_metrics')
+              .select('repo_owner, repo_name, current_stars, seven_day_stars, one_month_stars')
+              .neq('repo_owner', owner)
+              .gte('current_stars', Math.max(100, Math.round(stars * 0.1)))
+              .lte('current_stars', stars * 10)
+              .gte('seven_day_stars', 1)
+              .order('seven_day_stars', { ascending: false })
+              .limit(20);
+
+            if (similar && similar.length > 0) {
+              const compSection = document.getElementById('comp-section')!;
+              const compGrid = document.getElementById('comp-grid')!;
+              compSection.hidden = false;
+
+              // Take top 6
+              for (const s of similar.slice(0, 6)) {
+                const card = document.createElement('div');
+                card.className = 'comp-card';
+                const rate = s.current_stars > 0 ? (s.seven_day_stars / s.current_stars * 100).toFixed(1) : '0.0';
+                card.innerHTML = `
+                  <div class="comp-card-name">
+                    <a href="/repo?owner=${encodeURIComponent(s.repo_owner)}&name=${encodeURIComponent(s.repo_name)}">${s.repo_owner}/${s.repo_name}</a>
+                  </div>
+                  <div class="comp-card-stats">
+                    <span>★ ${fmt.format(s.current_stars)}</span>
+                    <span class="positive">+${fmt.format(s.seven_day_stars)} 7d</span>
+                    <span>${rate}%</span>
+                  </div>
+                `;
+                compGrid.appendChild(card);
+              }
+            }
+          }
+
+          // Growth breakdown table
+          const growthBody = document.getElementById('growth-body')!;
+          const periods = [
+            { label: '1 day', gained: d1, days: 1, prev: 0 },
+            { label: '7 days', gained: d7, days: 7, prev: weeklyFrom1m },
+            { label: '1 month', gained: d1m, days: 30, prev: d3m > 0 ? (d3m / 3) : 0 },
+            { label: '3 months', gained: d3m, days: 90, prev: 0 },
+          ];
+
+          for (const p of periods) {
+            const base = stars - p.gained;
+            const rate = base > 0 ? (p.gained / base) * 100 : (p.gained > 0 ? 999.9 : 0);
+            const perDay = p.gained / p.days;
+            let trend = '';
+            if (p.label === '7 days') {
+              if (acceleration > 20) trend = 'Accelerating fast';
+              else if (acceleration > 0) trend = 'Accelerating';
+              else if (acceleration > -10) trend = 'Steady';
+              else trend = 'Decelerating';
+            } else if (p.label === '1 month' && d3m > 0) {
+              const monthlyRate = d1m;
+              const avgMonthlyFrom3m = d3m / 3;
+              const mAccel = avgMonthlyFrom3m > 0 ? ((monthlyRate / avgMonthlyFrom3m) - 1) * 100 : 0;
+              if (mAccel > 20) trend = 'Accelerating';
+              else if (mAccel > -10) trend = 'Steady';
+              else trend = 'Decelerating';
+            }
+
+            const row = document.createElement('tr');
+            const labelTd = document.createElement('td');
+            labelTd.textContent = p.label;
+            labelTd.style.textAlign = 'left';
+            const gainedTd = document.createElement('td');
+            gainedTd.className = `num ${cls(p.gained)}`;
+            gainedTd.textContent = delta(p.gained);
+            const rateTd = document.createElement('td');
+            rateTd.className = `num ${cls(p.gained)}`;
+            rateTd.textContent = rate >= 999.9 ? 'New' : pct(rate);
+            const perDayTd = document.createElement('td');
+            perDayTd.className = 'num';
+            perDayTd.textContent = perDay.toFixed(1);
+            const trendTd = document.createElement('td');
+            trendTd.textContent = trend;
+            trendTd.style.textAlign = 'left';
+            trendTd.className = trend.includes('Accel') ? 'positive' : trend.includes('Decel') ? 'negative' : 'neutral';
+            row.append(labelTd, gainedTd, rateTd, perDayTd, trendTd);
+            growthBody.appendChild(row);
+          }
+
+          // Daily snapshots table
+          const dailyBody = document.getElementById('daily-body')!;
+          dailyBody.innerHTML = '';
+
+          if (dailySnapshots.length === 0) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 4;
+            cell.className = 'msg-cell';
+            cell.textContent = 'No daily snapshots yet.';
+            row.appendChild(cell);
+            dailyBody.appendChild(row);
+          } else {
+            const sorted = [...dailySnapshots].sort((a, b) => b.collected_on.localeCompare(a.collected_on));
+            for (let i = 0; i < sorted.length; i++) {
+              const snap = sorted[i];
+              const prev = sorted[i + 1];
+              const starDelta = prev ? snap.stars - prev.stars : 0;
+              const row = document.createElement('tr');
+              const dateTd = document.createElement('td');
+              dateTd.textContent = snap.collected_on;
+              dateTd.style.textAlign = 'left';
+              const starsTd = document.createElement('td');
+              starsTd.className = 'num';
+              starsTd.textContent = fmt.format(snap.stars);
+              const forksTd = document.createElement('td');
+              forksTd.className = 'num';
+              forksTd.textContent = fmt.format(snap.forks);
+              const changeTd = document.createElement('td');
+              changeTd.className = `num ${cls(starDelta)}`;
+              changeTd.textContent = i < sorted.length - 1 ? delta(starDelta) : '\u2014';
+              row.append(dateTd, starsTd, forksTd, changeTd);
+              dailyBody.appendChild(row);
+            }
+          }
+
+          // Star history chart
+          if (dailySnapshots.length >= 2) {
+            drawChart(dailySnapshots);
+          } else {
+            const chartSection = document.querySelector('.chart-section') as HTMLElement;
+            if (chartSection) {
+              const note = document.createElement('p');
+              note.className = 'chart-note';
+              note.textContent = 'Not enough data points for a chart yet.';
+              chartSection.querySelector('.chart-container')!.replaceWith(note);
+            }
+          }
+        } catch (err: any) {
+          showError(`Error loading repo data: ${err.message}`);
+        }
+      })();
+    }
+
+    function drawChart(data: { collected_on: string; stars: number }[]) {
+      const canvas = document.getElementById('star-chart') as HTMLCanvasElement;
+      if (!canvas) return;
+
+      // Read theme colors from CSS custom properties
+      const style = getComputedStyle(document.documentElement);
+      const bgColor = style.getPropertyValue('--bg-primary').trim() || '#0d1117';
+      const gridColor = style.getPropertyValue('--border-primary').trim() || '#21262d';
+      const labelColor = style.getPropertyValue('--text-tertiary').trim() || '#484f58';
+      const accentColor = style.getPropertyValue('--accent').trim() || '#58a6ff';
+
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.parentElement!.getBoundingClientRect();
+      canvas.width = rect.width * dpr;
+      canvas.height = 300 * dpr;
+      canvas.style.width = rect.width + 'px';
+      canvas.style.height = '300px';
+
+      const ctx = canvas.getContext('2d')!;
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = 300;
+      const pad = { top: 20, right: 20, bottom: 40, left: 60 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const sorted = [...data].sort((a, b) => a.collected_on.localeCompare(b.collected_on));
+      const stars = sorted.map(d => d.stars);
+      const minStars = Math.min(...stars);
+      const maxStars = Math.max(...stars);
+      const range = maxStars - minStars || 1;
+
+      // Background
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, W, H);
+
+      // Grid
+      ctx.strokeStyle = gridColor;
+      ctx.lineWidth = 1;
+      const gridLines = 5;
+      for (let i = 0; i <= gridLines; i++) {
+        const y = pad.top + (plotH / gridLines) * i;
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(W - pad.right, y);
+        ctx.stroke();
+        const val = maxStars - (range / gridLines) * i;
+        ctx.fillStyle = labelColor;
+        ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(fmt.format(Math.round(val)), pad.left - 8, y + 4);
+      }
+
+      // Line
+      ctx.strokeStyle = accentColor;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+
+      for (let i = 0; i < sorted.length; i++) {
+        const x = pad.left + (i / (sorted.length - 1)) * plotW;
+        const y = pad.top + plotH - ((sorted[i].stars - minStars) / range) * plotH;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Fill under — extract RGB from accent to create transparent version
+      const lastX = pad.left + plotW;
+      const baseY = pad.top + plotH;
+      ctx.lineTo(lastX, baseY);
+      ctx.lineTo(pad.left, baseY);
+      ctx.closePath();
+      // Parse the accent color to create a translucent fill
+      const tempEl = document.createElement('div');
+      tempEl.style.color = accentColor;
+      document.body.appendChild(tempEl);
+      const rgb = getComputedStyle(tempEl).color;
+      document.body.removeChild(tempEl);
+      const match = rgb.match(/(\d+),\s*(\d+),\s*(\d+)/);
+      ctx.fillStyle = match
+        ? `rgba(${match[1]}, ${match[2]}, ${match[3]}, 0.08)`
+        : 'rgba(88, 166, 255, 0.08)';
+      ctx.fill();
+
+      // Dots
+      ctx.fillStyle = accentColor;
+      for (let i = 0; i < sorted.length; i++) {
+        const x = pad.left + (i / (sorted.length - 1)) * plotW;
+        const y = pad.top + plotH - ((sorted[i].stars - minStars) / range) * plotH;
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Labels
+      ctx.fillStyle = labelColor;
+      ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      const labelIndices = [0];
+      if (sorted.length > 2) {
+        const step = Math.max(1, Math.floor((sorted.length - 1) / 4));
+        for (let i = step; i < sorted.length - 1; i += step) labelIndices.push(i);
+      }
+      labelIndices.push(sorted.length - 1);
+      for (const i of labelIndices) {
+        const x = pad.left + (i / (sorted.length - 1)) * plotW;
+        ctx.fillText(sorted[i].collected_on.slice(5), x, H - pad.bottom + 20);
+      }
+    }
+  </script>
+</Base>

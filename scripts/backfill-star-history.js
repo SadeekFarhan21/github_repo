@@ -63,6 +63,9 @@ if (!GITHUB_TOKEN) {
 const LIMIT = parseInt(process.env.BACKFILL_LIMIT || '500', 10);
 const OFFSET = parseInt(process.env.BACKFILL_OFFSET || '0', 10);
 const MAX_STARS_FULL = parseInt(process.env.MAX_STARS_FULL_FETCH || '5000', 10);
+const STAR_MIN = parseInt(process.env.STAR_MIN || '0', 10);
+const STAR_MAX = parseInt(process.env.STAR_MAX || '999999999', 10);
+const SORT_ORDER = process.env.SORT_ORDER || 'desc'; // 'asc' to do small repos first
 
 const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
@@ -343,7 +346,20 @@ async function main() {
       repoMap.set(row.tracked_repo_id, row);
     }
   }
-  const allRepos = [...repoMap.values()].sort((a, b) => b.stars - a.stars);
+  let allRepos = [...repoMap.values()];
+
+  // Filter by star range if specified
+  if (STAR_MIN > 0 || STAR_MAX < 999999999) {
+    allRepos = allRepos.filter(r => r.stars >= STAR_MIN && r.stars <= STAR_MAX);
+    console.log(`Filtered to ${allRepos.length} repos in star range ${STAR_MIN}-${STAR_MAX}.`);
+  }
+
+  // Sort order
+  if (SORT_ORDER === 'asc') {
+    allRepos.sort((a, b) => a.stars - b.stars);
+  } else {
+    allRepos.sort((a, b) => b.stars - a.stars);
+  }
 
   console.log(`Found ${allRepos.length} repos with recent data (since ${cutoffDate}).`);
 

@@ -30,7 +30,19 @@
       "Bash(BACKFILL_LIMIT=15000 node:*)",
       "Bash(npx astro build:*)",
       "Bash(npx astro dev:*)",
-      "Bash(curl:*)"
+      "Bash(curl:*)",
+      "Bash(node:*)",
+      "Bash(STAR_MIN=100 STAR_MAX=10000 BACKFILL_LIMIT=10000 SORT_ORDER=desc node:*)",
+      "Bash(STAR_MIN=10001 STAR_MAX=50000 BACKFILL_LIMIT=5000 SORT_ORDER=desc node:*)",
+      "Bash(source:*)",
+      "Bash(python3:*)",
+      "mcp__plugin_playwright_playwright__browser_navigate",
+      "mcp__plugin_playwright_playwright__browser_wait_for",
+      "mcp__plugin_playwright_playwright__browser_take_screenshot",
+      "Bash(pkill:*)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(lsof:*)",
+      "Bash(npm install:*)"
     ]
   }
 }

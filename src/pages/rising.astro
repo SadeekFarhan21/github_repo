@@ -1,375 +1,589 @@
 ---
-import '../styles/global.css';
+import Base from '../layouts/Base.astro';
 ---
 
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width" />
-    <title>Rising Stars — Repos Gaining Momentum</title>
-    <meta
-      name="description"
-      content="Discover GitHub repos with untapped potential — fast-growing projects that haven't blown up yet."
-    />
-  </head>
-  <body>
-    <main>
-      <nav class="nav-bar">
-        <a href="/">All Repos</a>
-        <a href="/rising" class="active">Rising Stars</a>
-      </nav>
+<Base title="Rising Stars — Breakout Signal Scanner" description="Discover GitHub repos with untapped potential — fast-growing projects that haven't blown up yet. Built for startup investors." active="rising">
 
-      <div class="page-header">
-        <h1>Rising Stars</h1>
-        <p class="subtitle">Repos gaining momentum — fast-growing projects that haven't blown up yet. Sorted by a weighted momentum score that favors recent, rapid growth relative to repo size.</p>
-        <p class="meta" id="last-refresh"></p>
-      </div>
+  <div class="page-header">
+    <h1>Rising Stars — Breakout Signal Scanner</h1>
+    <p class="subtitle">Find GitHub repos about to take off. Sorted by momentum — fast growth relative to size means untapped potential. These are your early signals.</p>
+    <p class="meta" id="last-refresh"></p>
+  </div>
 
-      <div class="filter-bar">
-        <div class="filter-group">
-          <label>Stars</label>
-          <input type="number" id="min-stars" value="100" min="0" placeholder="Min" />
-          <span class="filter-sep">&ndash;</span>
-          <input type="number" id="max-stars" value="10000" min="0" placeholder="Max" />
-        </div>
-        <div class="filter-group">
-          <label>Min 7d growth</label>
-          <input type="number" id="min-7d" value="1" min="0" placeholder="0" />
-        </div>
-        <button id="apply-filters" type="button">Apply</button>
-      </div>
+  <!-- Summary Stats -->
+  <div class="summary-bar" id="summary-bar" hidden>
+    <div class="summary-stat">
+      <span class="summary-stat-label">Repos Scanned</span>
+      <span class="summary-stat-value" id="sum-total">—</span>
+    </div>
+    <div class="summary-stat">
+      <span class="summary-stat-label">Hot (10+ momentum)</span>
+      <span class="summary-stat-value positive" id="sum-hot">—</span>
+    </div>
+    <div class="summary-stat">
+      <span class="summary-stat-label">Avg 7d Growth</span>
+      <span class="summary-stat-value" id="sum-avg7d">—</span>
+    </div>
+    <div class="summary-stat">
+      <span class="summary-stat-label">Accelerating</span>
+      <span class="summary-stat-value positive" id="sum-accel">—</span>
+    </div>
+    <div class="summary-stat">
+      <span class="summary-stat-label">Top Sector</span>
+      <span class="summary-stat-value" id="sum-sector">—</span>
+    </div>
+  </div>
 
-      <div id="table-error" class="error-box" hidden></div>
+  <!-- Quick Category Filters -->
+  <div class="quick-actions" id="category-filters">
+    <button class="quick-action-btn active" data-cat="all">All</button>
+    <button class="quick-action-btn" data-cat="ai">AI/ML</button>
+    <button class="quick-action-btn" data-cat="infra">Infra</button>
+    <button class="quick-action-btn" data-cat="dev-tools">Dev Tools</button>
+    <button class="quick-action-btn" data-cat="security">Security</button>
+    <button class="quick-action-btn" data-cat="data">Data</button>
+    <button class="quick-action-btn" data-cat="web">Web</button>
+    <button class="quick-action-btn" data-cat="fintech">Fintech</button>
+  </div>
 
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th class="rank-col">#</th>
-              <th data-key="repo">Repository <span class="sort-arrow"></span></th>
-              <th class="num" data-key="current_stars"><svg class="icon-star" viewBox="0 0 16 16"><path d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num" data-key="current_forks"><svg class="icon-fork" viewBox="0 0 16 16"><path d="M5 3.25a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm0 2.122a2.25 2.25 0 1 0-1.5 0v.878A2.25 2.25 0 0 0 5.75 8.5h1.5v2.128a2.251 2.251 0 1 0 1.5 0V8.5h1.5a2.25 2.25 0 0 0 2.25-2.25v-.878a2.25 2.25 0 1 0-1.5 0v.878a.75.75 0 0 1-.75.75h-4.5A.75.75 0 0 1 5 6.25v-.878zm3.75 7.378a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0zm3-8.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z"/></svg> <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="seven_day_stars">7d <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="one_month_stars">1m <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="three_month_stars">3m <span class="sort-arrow"></span></th>
-              <th class="num group-sep" data-key="momentum">Momentum <span class="sort-arrow"></span></th>
-            </tr>
-          </thead>
-          <tbody id="growth-body">
-            <tr><td class="msg-cell" colspan="8">Loading&hellip;</td></tr>
-          </tbody>
-        </table>
-      </div>
+  <div class="filter-bar">
+    <div class="filter-group">
+      <label>Stars</label>
+      <input type="number" id="min-stars" value="0" min="0" placeholder="Min" />
+      <span class="filter-sep">&ndash;</span>
+      <input type="number" id="max-stars" value="" min="0" placeholder="No limit" />
+    </div>
+    <div class="filter-group">
+      <label>Min 7d growth</label>
+      <input type="number" id="min-7d" value="0" min="0" placeholder="0" />
+    </div>
+    <div class="filter-group">
+      <label>Sort by</label>
+      <select id="sort-select">
+        <option value="momentum" selected>Momentum Score</option>
+        <option value="seven_day_stars">7d Stars Gained</option>
+        <option value="acceleration">Acceleration</option>
+        <option value="growth_rate">7d Growth Rate</option>
+        <option value="current_stars">Total Stars</option>
+      </select>
+    </div>
+    <button id="apply-filters" type="button">Scan</button>
+  </div>
 
-      <div class="pager" id="pager" hidden>
-        <button id="prev-page" type="button">&larr; Prev</button>
-        <span id="page-info"></span>
-        <button id="next-page" type="button">Next &rarr;</button>
-      </div>
-    </main>
+  <div id="table-error" class="error-box" hidden></div>
 
-    <script>
-      import { createClient } from '@supabase/supabase-js';
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="rank-col">#</th>
+          <th style="width:28px"></th>
+          <th data-key="repo" style="text-align:left">Repository <span class="sort-arrow"></span></th>
+          <th class="num" data-key="current_stars">Stars <span class="sort-arrow"></span></th>
+          <th class="num group-sep" data-key="seven_day_stars">7d <span class="sort-arrow"></span></th>
+          <th class="num group-sep" data-key="growth_rate">7d % <span class="sort-arrow"></span></th>
+          <th class="num group-sep" data-key="one_month_stars">1m <span class="sort-arrow"></span></th>
+          <th class="num group-sep" data-key="acceleration">Accel <span class="sort-arrow"></span></th>
+          <th class="num group-sep" data-key="momentum">Signal <span class="sort-arrow"></span></th>
+        </tr>
+      </thead>
+      <tbody id="growth-body">
+        <tr><td class="msg-cell" colspan="9">Loading&hellip;</td></tr>
+      </tbody>
+    </table>
+  </div>
 
-      type GrowthMetricRow = {
-        repo_id: number | null;
-        repo_owner: string;
-        repo_name: string;
-        repo_url: string;
-        current_stars: number;
-        current_forks: number;
-        one_day_stars: number;
-        seven_day_stars: number;
-        one_month_stars: number;
-        three_month_stars: number;
+  <div class="pager" id="pager" hidden>
+    <button id="prev-page" type="button">&larr; Prev</button>
+    <span id="page-info"></span>
+    <button id="next-page" type="button">Next &rarr;</button>
+  </div>
+
+  <script>
+    import { createClient } from '@supabase/supabase-js';
+
+    type GrowthMetricRow = {
+      repo_id: number | null;
+      repo_owner: string;
+      repo_name: string;
+      repo_url: string;
+      current_stars: number;
+      current_forks: number;
+      one_day_stars: number;
+      seven_day_stars: number;
+      one_month_stars: number;
+      three_month_stars: number;
+    };
+
+    type ScoredRow = GrowthMetricRow & {
+      momentum: number;
+      growth_rate: number;
+      acceleration: number;
+      category: string;
+    };
+
+    const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
+    const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+
+    const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
+    const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
+    const lastRefresh = document.querySelector<HTMLSpanElement>('#last-refresh')!;
+    const allTh = document.querySelectorAll<HTMLTableCellElement>('thead th[data-key]');
+    const pager = document.querySelector<HTMLDivElement>('#pager')!;
+    const prevBtn = document.querySelector<HTMLButtonElement>('#prev-page')!;
+    const nextBtn = document.querySelector<HTMLButtonElement>('#next-page')!;
+    const pageInfoEl = document.querySelector<HTMLSpanElement>('#page-info')!;
+    const summaryBar = document.getElementById('summary-bar')!;
+    const sortSelect = document.querySelector<HTMLSelectElement>('#sort-select')!;
+
+    const minStarsInput = document.querySelector<HTMLInputElement>('#min-stars')!;
+    const maxStarsInput = document.querySelector<HTMLInputElement>('#max-stars')!;
+    const min7dInput = document.querySelector<HTMLInputElement>('#min-7d')!;
+    const applyBtn = document.querySelector<HTMLButtonElement>('#apply-filters')!;
+
+    const fmt = new Intl.NumberFormat('en-US');
+    const PAGE_SIZE = 50;
+    const COL_SPAN = 9;
+
+    let sortKey = 'momentum';
+    let sortAsc = false;
+    let currentPage = 0;
+    let allData: ScoredRow[] = [];
+    let filteredData: ScoredRow[] = [];
+    let activeCat = 'all';
+    let supabase: ReturnType<typeof createClient> | null = null;
+
+    // ── Watchlist helpers ──
+    function getWatchlist(): string[] {
+      try {
+        return JSON.parse(localStorage.getItem('repo_watchlist') || '[]');
+      } catch { return []; }
+    }
+
+    function toggleWatch(repoKey: string) {
+      const wl = getWatchlist();
+      const idx = wl.indexOf(repoKey);
+      if (idx >= 0) wl.splice(idx, 1);
+      else wl.push(repoKey);
+      localStorage.setItem('repo_watchlist', JSON.stringify(wl));
+    }
+
+    function isWatched(repoKey: string): boolean {
+      return getWatchlist().includes(repoKey);
+    }
+
+    // ── Category detection from repo name + description ──
+    const CAT_RULES: { cat: string; keywords: RegExp }[] = [
+      { cat: 'ai', keywords: /\b(ai|llm|gpt|openai|anthropic|langchain|rag|vector|embedding|transformer|neural|machine.?learn|deep.?learn|diffusion|stable|agent|copilot|chatbot|nlp|prompt|fine.?tun)\b/i },
+      { cat: 'infra', keywords: /\b(kubernetes|k8s|docker|terraform|ansible|aws|gcp|azure|cloud|devops|ci.?cd|deploy|orchestrat|container|serverless|helm|pulumi|iac)\b/i },
+      { cat: 'dev-tools', keywords: /\b(cli|editor|ide|vim|neovim|vscode|terminal|debug|lint|format|test|build|bundle|compiler|monorepo|dx|sdk|framework|library)\b/i },
+      { cat: 'security', keywords: /\b(secur|cve|vuln|pentest|auth|oauth|encrypt|firewall|waf|siem|zero.?trust|identity|credential|rbac|sso)\b/i },
+      { cat: 'data', keywords: /\b(database|sql|postgres|mysql|redis|mongo|elastic|kafka|spark|flink|etl|pipeline|warehouse|analytics|dbt|olap|oltp|time.?series|graph.?db)\b/i },
+      { cat: 'web', keywords: /\b(react|vue|svelte|angular|next\.?js|nuxt|remix|astro|tailwind|css|frontend|ui.?kit|component|dashboard|web.?app)\b/i },
+      { cat: 'fintech', keywords: /\b(payment|stripe|blockchain|crypto|defi|token|wallet|fintech|banking|trading|exchange|ledger)\b/i },
+    ];
+
+    function detectCategory(owner: string, name: string): string {
+      const text = `${owner} ${name}`;
+      for (const rule of CAT_RULES) {
+        if (rule.keywords.test(text)) return rule.cat;
+      }
+      return 'other';
+    }
+
+    // ── Scoring ──
+    function computeMomentum(r: GrowthMetricRow): number {
+      if (r.current_stars === 0) return 0;
+      const rate7d  = (r.seven_day_stars / r.current_stars) * 100;
+      const rate1m  = (r.one_month_stars / r.current_stars) * 100;
+      const rate3m  = (r.three_month_stars / r.current_stars) * 100;
+      return (rate7d * 3) + (rate1m * 2) + (rate3m * 1);
+    }
+
+    function computeAcceleration(r: GrowthMetricRow): number {
+      const weeklyFrom1m = r.one_month_stars > 0 ? r.one_month_stars / 4.3 : 0;
+      return weeklyFrom1m > 0 ? ((r.seven_day_stars / weeklyFrom1m) - 1) * 100 : 0;
+    }
+
+    function delta(v: number): string {
+      return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
+    }
+
+    function cls(v: number): string {
+      if (v > 0) return 'positive';
+      if (v < 0) return 'negative';
+      return 'neutral';
+    }
+
+    function heatCls(v: number, max: number): string {
+      if (max <= 0 || v <= 0) return 'neutral';
+      const ratio = v / max;
+      if (ratio > 0.7) return 'heat-5';
+      if (ratio > 0.4) return 'heat-4';
+      if (ratio > 0.2) return 'heat-3';
+      if (ratio > 0.08) return 'heat-2';
+      return 'heat-1';
+    }
+
+    function momentumCls(v: number): string {
+      if (v >= 10) return 'momentum-hot';
+      if (v >= 3) return 'momentum-warm';
+      if (v > 0) return 'momentum-mild';
+      return 'neutral';
+    }
+
+    function tdEl(text: string, className = ''): HTMLTableCellElement {
+      const el = document.createElement('td');
+      el.textContent = text;
+      if (className) el.className = className;
+      return el;
+    }
+
+    function showMsg(msg: string) {
+      growthBody.innerHTML = '';
+      pager.hidden = true;
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = COL_SPAN;
+      cell.className = 'msg-cell';
+      cell.textContent = msg;
+      row.appendChild(cell);
+      growthBody.appendChild(row);
+    }
+
+    function updateSortArrows() {
+      allTh.forEach(th => {
+        const arrow = th.querySelector('.sort-arrow')!;
+        const k = th.dataset.key;
+        if (k === sortKey) {
+          th.classList.add('sorted');
+          arrow.textContent = sortAsc ? '\u25B2' : '\u25BC';
+        } else {
+          th.classList.remove('sorted');
+          arrow.textContent = '';
+        }
+      });
+    }
+
+    function sortData() {
+      const key = sortKey as keyof ScoredRow;
+      filteredData.sort((a, b) => {
+        let va: any = a[key];
+        let vb: any = b[key];
+        if (key === 'repo' as any) {
+          va = `${a.repo_owner}/${a.repo_name}`.toLowerCase();
+          vb = `${b.repo_owner}/${b.repo_name}`.toLowerCase();
+        }
+        if (va < vb) return sortAsc ? -1 : 1;
+        if (va > vb) return sortAsc ? 1 : -1;
+        return 0;
+      });
+    }
+
+    function applyCategory() {
+      if (activeCat === 'all') {
+        filteredData = [...allData];
+      } else {
+        filteredData = allData.filter(r => r.category === activeCat);
+      }
+      sortData();
+      currentPage = 0;
+      renderPage();
+      updateSummary();
+    }
+
+    function updateSummary() {
+      const data = filteredData;
+      summaryBar.hidden = false;
+      document.getElementById('sum-total')!.textContent = fmt.format(data.length);
+      document.getElementById('sum-hot')!.textContent = fmt.format(data.filter(d => d.momentum >= 10).length);
+
+      const avg7d = data.length > 0
+        ? data.reduce((s, d) => s + d.seven_day_stars, 0) / data.length
+        : 0;
+      document.getElementById('sum-avg7d')!.textContent = `+${avg7d.toFixed(0)}`;
+
+      const accelCount = data.filter(d => d.acceleration > 20).length;
+      document.getElementById('sum-accel')!.textContent = fmt.format(accelCount);
+
+      // Top sector
+      const catCounts: Record<string, number> = {};
+      for (const d of data) {
+        catCounts[d.category] = (catCounts[d.category] || 0) + 1;
+      }
+      const topCat = Object.entries(catCounts).sort((a, b) => b[1] - a[1])[0];
+      const catLabels: Record<string, string> = {
+        ai: 'AI/ML', infra: 'Infra', 'dev-tools': 'Dev Tools',
+        security: 'Security', data: 'Data', web: 'Web',
+        fintech: 'Fintech', other: 'Other'
       };
+      document.getElementById('sum-sector')!.textContent = topCat ? catLabels[topCat[0]] || topCat[0] : '—';
+    }
 
-      type ScoredRow = GrowthMetricRow & { momentum: number };
+    function renderPage() {
+      growthBody.innerHTML = '';
+      const start = currentPage * PAGE_SIZE;
+      const slice = filteredData.slice(start, start + PAGE_SIZE);
+      const watchlist = getWatchlist();
 
-      const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
-      const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
+      // Compute heat max from visible data
+      const max7d = Math.max(...filteredData.map(d => d.seven_day_stars), 1);
 
-      const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
-      const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
-      const lastRefresh = document.querySelector<HTMLSpanElement>('#last-refresh')!;
-      const allTh = document.querySelectorAll<HTMLTableCellElement>('thead th[data-key]');
-      const pager = document.querySelector<HTMLDivElement>('#pager')!;
-      const prevBtn = document.querySelector<HTMLButtonElement>('#prev-page')!;
-      const nextBtn = document.querySelector<HTMLButtonElement>('#next-page')!;
-      const pageInfoEl = document.querySelector<HTMLSpanElement>('#page-info')!;
-
-      const minStarsInput = document.querySelector<HTMLInputElement>('#min-stars')!;
-      const maxStarsInput = document.querySelector<HTMLInputElement>('#max-stars')!;
-      const min7dInput = document.querySelector<HTMLInputElement>('#min-7d')!;
-      const applyBtn = document.querySelector<HTMLButtonElement>('#apply-filters')!;
-
-      const fmt = new Intl.NumberFormat('en-US');
-      const PAGE_SIZE = 100;
-      const COL_SPAN = 8;
-
-      let sortKey = 'momentum';
-      let sortAsc = false;
-      let currentPage = 0;
-      let allData: ScoredRow[] = [];
-      let supabase: ReturnType<typeof createClient> | null = null;
-
-      /**
-       * Momentum score: weights recent growth relative to repo size.
-       *
-       *   score = (7d_rate × 3) + (1m_rate × 2) + (3m_rate × 1)
-       *   where rate = delta / current_stars × 100
-       *
-       * This rewards repos growing fastest RIGHT NOW relative to their size.
-       * A 500-star repo gaining 50 stars/week scores way higher than a
-       * 100k-star repo gaining 500 stars/week.
-       */
-      function computeMomentum(r: GrowthMetricRow): number {
-        if (r.current_stars === 0) return 0;
-        const rate7d  = (r.seven_day_stars / r.current_stars) * 100;
-        const rate1m  = (r.one_month_stars / r.current_stars) * 100;
-        const rate3m  = (r.three_month_stars / r.current_stars) * 100;
-        return (rate7d * 3) + (rate1m * 2) + (rate3m * 1);
-      }
-
-      function delta(v: number): string {
-        return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
-      }
-
-      function cls(v: number): string {
-        if (v > 0) return 'positive';
-        if (v < 0) return 'negative';
-        return 'neutral';
-      }
-
-      function momentumCls(v: number): string {
-        if (v >= 10) return 'momentum-hot';
-        if (v >= 3) return 'momentum-warm';
-        if (v > 0) return 'momentum-mild';
-        return 'neutral';
-      }
-
-      function tdEl(text: string, className = ''): HTMLTableCellElement {
-        const el = document.createElement('td');
-        el.textContent = text;
-        if (className) el.className = className;
-        return el;
-      }
-
-      function showMsg(msg: string) {
-        growthBody.innerHTML = '';
-        pager.hidden = true;
+      for (let i = 0; i < slice.length; i++) {
+        const m = slice[i];
+        const repoKey = `${m.repo_owner}/${m.repo_name}`;
         const row = document.createElement('tr');
-        const cell = document.createElement('td');
-        cell.colSpan = COL_SPAN;
-        cell.className = 'msg-cell';
-        cell.textContent = msg;
-        row.appendChild(cell);
+
+        // Rank
+        const rankTd = document.createElement('td');
+        rankTd.className = 'rank-cell';
+        rankTd.textContent = String(start + i + 1);
+        row.appendChild(rankTd);
+
+        // Watchlist button
+        const watchTd = document.createElement('td');
+        const watchBtn = document.createElement('button');
+        watchBtn.className = `watchlist-btn ${watchlist.includes(repoKey) ? 'watched' : ''}`;
+        watchBtn.textContent = watchlist.includes(repoKey) ? '\u2605' : '\u2606';
+        watchBtn.title = 'Add to watchlist';
+        watchBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleWatch(repoKey);
+          watchBtn.classList.toggle('watched');
+          watchBtn.textContent = isWatched(repoKey) ? '\u2605' : '\u2606';
+        });
+        watchTd.appendChild(watchBtn);
+        row.appendChild(watchTd);
+
+        // Repo name + category tag
+        const repoTd = document.createElement('td');
+        repoTd.style.textAlign = 'left';
+        const a = document.createElement('a');
+        a.href = `/repo?owner=${encodeURIComponent(m.repo_owner)}&name=${encodeURIComponent(m.repo_name)}`;
+        a.textContent = repoKey;
+        repoTd.appendChild(a);
+
+        // Category tag
+        if (m.category !== 'other') {
+          const catSpan = document.createElement('span');
+          catSpan.className = `category-tag cat-${m.category}`;
+          const shortLabels: Record<string, string> = {
+            ai: 'AI', infra: 'INFRA', 'dev-tools': 'TOOLS',
+            security: 'SEC', data: 'DATA', web: 'WEB', fintech: 'FIN'
+          };
+          catSpan.textContent = shortLabels[m.category] || m.category;
+          repoTd.appendChild(catSpan);
+        }
+
+        row.appendChild(repoTd);
+
+        // Stars
+        row.appendChild(tdEl(fmt.format(m.current_stars), 'num'));
+
+        // 7d with heat
+        const d7Td = tdEl(delta(m.seven_day_stars), `num group-sep ${heatCls(m.seven_day_stars, max7d)}`);
+        row.appendChild(d7Td);
+
+        // 7d growth rate %
+        const rateTd = tdEl(
+          m.growth_rate >= 999.9 ? 'NEW' : m.growth_rate.toFixed(1) + '%',
+          `num group-sep ${m.growth_rate > 2 ? 'positive' : m.growth_rate > 0 ? 'heat-1' : 'neutral'}`
+        );
+        row.appendChild(rateTd);
+
+        // 1m
+        row.appendChild(tdEl(delta(m.one_month_stars), `num group-sep ${cls(m.one_month_stars)}`));
+
+        // Acceleration
+        const accelTd = document.createElement('td');
+        accelTd.className = `num group-sep`;
+        if (m.acceleration > 20) {
+          accelTd.textContent = '\u25B2\u25B2 ' + m.acceleration.toFixed(0) + '%';
+          accelTd.style.color = '#f85149';
+        } else if (m.acceleration > 0) {
+          accelTd.textContent = '\u25B2 ' + m.acceleration.toFixed(0) + '%';
+          accelTd.style.color = '#3fb950';
+        } else if (m.acceleration > -20) {
+          accelTd.textContent = '\u2014 ' + m.acceleration.toFixed(0) + '%';
+          accelTd.style.color = '#8b949e';
+        } else {
+          accelTd.textContent = '\u25BC ' + m.acceleration.toFixed(0) + '%';
+          accelTd.style.color = '#f85149';
+        }
+        row.appendChild(accelTd);
+
+        // Momentum pill
+        const mTd = document.createElement('td');
+        mTd.className = `num group-sep`;
+        const pill = document.createElement('span');
+        pill.className = `momentum-pill ${momentumCls(m.momentum)}`;
+        pill.textContent = m.momentum.toFixed(1);
+        mTd.appendChild(pill);
+        row.appendChild(mTd);
+
         growthBody.appendChild(row);
       }
 
-      function updateSortArrows() {
-        allTh.forEach(th => {
-          const arrow = th.querySelector('.sort-arrow')!;
-          const k = th.dataset.key;
-          if (k === sortKey) {
-            th.classList.add('sorted');
-            arrow.textContent = sortAsc ? '\u25B2' : '\u25BC';
-          } else {
-            th.classList.remove('sorted');
-            arrow.textContent = '';
-          }
-        });
+      updatePager();
+      updateSortArrows();
+    }
+
+    function updatePager() {
+      if (filteredData.length <= PAGE_SIZE) {
+        pager.hidden = true;
+        return;
       }
+      pager.hidden = false;
+      const totalPages = Math.ceil(filteredData.length / PAGE_SIZE);
+      const from = currentPage * PAGE_SIZE + 1;
+      const to = Math.min((currentPage + 1) * PAGE_SIZE, filteredData.length);
+      pageInfoEl.textContent = `${fmt.format(from)}\u2013${fmt.format(to)} of ${fmt.format(filteredData.length)}`;
+      prevBtn.disabled = currentPage === 0;
+      nextBtn.disabled = currentPage >= totalPages - 1;
+    }
 
-      function sortData() {
-        const key = sortKey as keyof ScoredRow;
-        allData.sort((a, b) => {
-          let va: any = a[key];
-          let vb: any = b[key];
-          if (key === 'repo') {
-            va = `${a.repo_owner}/${a.repo_name}`.toLowerCase();
-            vb = `${b.repo_owner}/${b.repo_name}`.toLowerCase();
-          }
-          if (va < vb) return sortAsc ? -1 : 1;
-          if (va > vb) return sortAsc ? 1 : -1;
-          return 0;
-        });
-      }
+    async function fetchData() {
+      if (!supabase) return;
 
-      function renderPage() {
-        growthBody.innerHTML = '';
-        const start = currentPage * PAGE_SIZE;
-        const slice = allData.slice(start, start + PAGE_SIZE);
+      showMsg('Scanning repos\u2026');
 
-        for (let i = 0; i < slice.length; i++) {
-          const m = slice[i];
-          const row = document.createElement('tr');
+      const minStars = parseInt(minStarsInput.value) || 0;
+      const maxStarsVal = maxStarsInput.value.trim();
+      const maxStars = maxStarsVal ? parseInt(maxStarsVal) : 0; // 0 = no limit
+      const min7d = parseInt(min7dInput.value) || 0;
 
-          // Rank
-          const rankTd = document.createElement('td');
-          rankTd.className = 'rank-cell';
-          rankTd.textContent = String(start + i + 1);
-          row.appendChild(rankTd);
+      let allRows: GrowthMetricRow[] = [];
+      let from = 0;
+      const pageSize = 1000;
 
-          // Repo
-          const repoTd = document.createElement('td');
-          const a = document.createElement('a');
-          a.href = m.repo_url;
-          a.target = '_blank';
-          a.rel = 'noreferrer';
-          a.textContent = `${m.repo_owner}/${m.repo_name}`;
-          repoTd.appendChild(a);
+      while (true) {
+        let query = supabase
+          .from('repo_growth_metrics')
+          .select('repo_id, repo_owner, repo_name, repo_url, current_stars, current_forks, one_day_stars, seven_day_stars, one_month_stars, three_month_stars')
+          .gte('current_stars', minStars);
 
-          row.append(
-            repoTd,
-            tdEl(fmt.format(m.current_stars), 'num'),
-            tdEl(fmt.format(m.current_forks), 'num'),
-            tdEl(delta(m.seven_day_stars),     `num group-sep ${cls(m.seven_day_stars)}`),
-            tdEl(delta(m.one_month_stars),     `num group-sep ${cls(m.one_month_stars)}`),
-            tdEl(delta(m.three_month_stars),   `num group-sep ${cls(m.three_month_stars)}`),
-          );
-
-          // Momentum score
-          const mTd = document.createElement('td');
-          mTd.className = `num group-sep ${momentumCls(m.momentum)}`;
-          const pill = document.createElement('span');
-          pill.className = `momentum-pill ${momentumCls(m.momentum)}`;
-          pill.textContent = m.momentum.toFixed(1);
-          mTd.appendChild(pill);
-          row.appendChild(mTd);
-
-          growthBody.appendChild(row);
+        if (maxStars > 0) {
+          query = query.lte('current_stars', maxStars);
         }
 
-        updatePager();
-        updateSortArrows();
-      }
+        if (min7d > 0) {
+          query = query.gte('seven_day_stars', min7d);
+        }
 
-      function updatePager() {
-        if (allData.length <= PAGE_SIZE) {
-          pager.hidden = true;
+        const { data, error } = await query
+          .order('seven_day_stars', { ascending: false })
+          .range(from, from + pageSize - 1);
+
+        if (error) {
+          tableError.hidden = false;
+          tableError.textContent = `Failed to load metrics: ${error.message}`;
+          showMsg('Error loading data.');
           return;
         }
-        pager.hidden = false;
-        const totalPages = Math.ceil(allData.length / PAGE_SIZE);
-        const from = currentPage * PAGE_SIZE + 1;
-        const to = Math.min((currentPage + 1) * PAGE_SIZE, allData.length);
-        pageInfoEl.textContent = `${fmt.format(from)}\u2013${fmt.format(to)} of ${fmt.format(allData.length)}`;
-        prevBtn.disabled = currentPage === 0;
-        nextBtn.disabled = currentPage >= totalPages - 1;
+
+        allRows.push(...(data ?? []));
+        if (!data || data.length < pageSize) break;
+        from += pageSize;
       }
 
-      async function fetchData() {
-        if (!supabase) return;
-
-        showMsg('Loading\u2026');
-
-        const minStars = parseInt(minStarsInput.value) || 100;
-        const maxStars = parseInt(maxStarsInput.value) || 10000;
-        const min7d = parseInt(min7dInput.value) || 0;
-
-        // Fetch all matching repos (we sort client-side by momentum)
-        // Use pagination since Supabase limits to 1000 rows
-        let allRows: GrowthMetricRow[] = [];
-        let from = 0;
-        const pageSize = 1000;
-
-        while (true) {
-          const { data, error } = await supabase
-            .from('repo_growth_metrics')
-            .select('repo_id, repo_owner, repo_name, repo_url, current_stars, current_forks, one_day_stars, seven_day_stars, one_month_stars, three_month_stars')
-            .gte('current_stars', minStars)
-            .lte('current_stars', maxStars)
-            .gte('seven_day_stars', min7d)
-            .order('seven_day_stars', { ascending: false })
-            .range(from, from + pageSize - 1);
-
-          if (error) {
-            tableError.hidden = false;
-            tableError.textContent = `Failed to load metrics: ${error.message}`;
-            showMsg('Error loading data.');
-            return;
-          }
-
-          allRows.push(...(data ?? []));
-          if (!data || data.length < pageSize) break;
-          from += pageSize;
-        }
-
-        // Compute momentum scores
-        allData = allRows.map(r => ({
+      // Compute scores
+      allData = allRows.map(r => {
+        const growthRate = r.current_stars > 0 ? (r.seven_day_stars / r.current_stars) * 100 : 0;
+        return {
           ...r,
           momentum: computeMomentum(r),
-        }));
+          growth_rate: growthRate >= 999.9 ? 999.9 : growthRate,
+          acceleration: computeAcceleration(r),
+          category: detectCategory(r.repo_owner, r.repo_name),
+        };
+      });
 
-        // Sort by momentum desc
-        sortKey = 'momentum';
-        sortAsc = false;
+      sortKey = sortSelect.value;
+      sortAsc = false;
+      currentPage = 0;
+      applyCategory();
+
+      if (allData.length === 0) {
+        showMsg('No rising repos found with these filters. Try widening the star range or lowering the growth threshold.');
+        return;
+      }
+
+      lastRefresh.textContent = `${fmt.format(allData.length)} repos scanned • sorted by ${sortSelect.options[sortSelect.selectedIndex].text}`;
+    }
+
+    // ── Event handlers ──
+
+    // Sort column clicks
+    allTh.forEach(th => {
+      th.addEventListener('click', () => {
+        const key = th.dataset.key;
+        if (!key) return;
+        if (key === sortKey) {
+          sortAsc = !sortAsc;
+        } else {
+          sortKey = key;
+          sortAsc = key === 'repo' ? true : false;
+        }
         currentPage = 0;
         sortData();
+        renderPage();
+        sortSelect.value = sortKey;
+      });
+    });
 
-        if (allData.length === 0) {
-          showMsg('No rising repos found with these filters. Try widening the star range or lowering the growth threshold.');
-          return;
+    // Sort dropdown
+    sortSelect.addEventListener('change', () => {
+      sortKey = sortSelect.value;
+      sortAsc = false;
+      currentPage = 0;
+      sortData();
+      renderPage();
+    });
+
+    // Category filter buttons
+    document.getElementById('category-filters')!.addEventListener('click', (e) => {
+      const btn = (e.target as HTMLElement).closest('.quick-action-btn') as HTMLElement;
+      if (!btn) return;
+      document.querySelectorAll('.quick-action-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      activeCat = btn.dataset.cat || 'all';
+      applyCategory();
+    });
+
+    applyBtn.addEventListener('click', () => {
+      currentPage = 0;
+      fetchData();
+    });
+
+    [minStarsInput, maxStarsInput, min7dInput].forEach(input => {
+      input.addEventListener('keydown', (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          currentPage = 0;
+          fetchData();
         }
+      });
+    });
 
-        lastRefresh.textContent = `${fmt.format(allData.length)} repos match filters`;
+    prevBtn.addEventListener('click', () => {
+      if (currentPage > 0) { currentPage--; renderPage(); }
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if ((currentPage + 1) * PAGE_SIZE < filteredData.length) {
+        currentPage++;
         renderPage();
       }
+    });
 
-      // Sort column clicks
-      allTh.forEach(th => {
-        th.addEventListener('click', () => {
-          const key = th.dataset.key;
-          if (!key) return;
-          if (key === sortKey) {
-            sortAsc = !sortAsc;
-          } else {
-            sortKey = key;
-            sortAsc = key === 'repo' ? true : false;
-          }
-          currentPage = 0;
-          sortData();
-          renderPage();
-        });
+    // ── Init ──
+    if (!supabaseUrl || !supabaseAnonKey) {
+      showMsg('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
+    } else {
+      supabase = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { persistSession: false }
       });
+      fetchData();
+    }
+  </script>
 
-      // Filter button
-      applyBtn.addEventListener('click', () => {
-        currentPage = 0;
-        fetchData();
-      });
-
-      // Also apply on Enter in filter inputs
-      [minStarsInput, maxStarsInput, min7dInput].forEach(input => {
-        input.addEventListener('keydown', (e: KeyboardEvent) => {
-          if (e.key === 'Enter') {
-            currentPage = 0;
-            fetchData();
-          }
-        });
-      });
-
-      prevBtn.addEventListener('click', () => {
-        if (currentPage > 0) { currentPage--; renderPage(); }
-      });
-
-      nextBtn.addEventListener('click', () => {
-        if ((currentPage + 1) * PAGE_SIZE < allData.length) {
-          currentPage++;
-          renderPage();
-        }
-      });
-
-      // ── Init ──
-      if (!supabaseUrl || !supabaseAnonKey) {
-        showMsg('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
-      } else {
-        supabase = createClient(supabaseUrl, supabaseAnonKey, {
-          auth: { persistSession: false }
-        });
-        fetchData();
-      }
-    </script>
-  </body>
-</html>
+</Base>

@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",
-    "astro": "^5.14.0"
+    "astro": "^5.14.0",
+    "chart.js": "^4.5.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.6",
