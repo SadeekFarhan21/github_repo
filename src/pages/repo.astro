@@ -23,6 +23,13 @@ import Base from '../layouts/Base.astro';
     <!-- Signal Cards -->
     <div class="signal-grid" id="signal-grid"></div>
 
+    <!-- Momentum Model Breakdown -->
+    <div class="detail-table-section" id="momentum-section" hidden>
+      <h2>Deal Flow Signal</h2>
+      <p class="subtitle" style="margin-bottom:12px;">Open-source freemium deal flow model — ratio-based growth rate × target zone × quality filters.</p>
+      <div class="signal-grid" id="momentum-grid"></div>
+    </div>
+
     <!-- Investment Thesis -->
     <div class="thesis-section" id="thesis-section">
       <h2>Investment Thesis</h2>
@@ -42,9 +49,15 @@ import Base from '../layouts/Base.astro';
     <div class="two-col">
       <div class="two-col-main">
         <div class="chart-section">
-          <h2>Star History</h2>
+          <div class="chart-header">
+            <h2>Star History</h2>
+            <div class="chart-tabs">
+              <button class="chart-tab active" data-chart="line">Growth</button>
+              <button class="chart-tab" data-chart="bar">Daily Change</button>
+            </div>
+          </div>
           <div class="chart-container">
-            <canvas id="star-chart" width="800" height="300"></canvas>
+            <canvas id="star-chart"></canvas>
           </div>
         </div>
       </div>
@@ -99,6 +112,31 @@ import Base from '../layouts/Base.astro';
         </table>
       </div>
     </div>
+
+    <!-- AI Chat Panel -->
+    <div class="ai-chat-panel ai-chat-collapsed" id="ai-chat-panel">
+      <div class="ai-chat-header" id="ai-chat-header">
+        <span class="ai-chat-header-left">
+          <span class="ai-chat-icon">&#9670;</span>
+          <span class="ai-chat-title">Ask AI about this repo</span>
+        </span>
+        <span class="ai-chat-toggle" id="ai-chat-toggle">&#9650;</span>
+      </div>
+      <div class="ai-chat-body" id="ai-chat-body">
+        <div class="ai-chat-chips" id="ai-chat-chips">
+          <button class="ai-chat-chip" data-q="Is this a good investment opportunity?">Good investment?</button>
+          <button class="ai-chat-chip" data-q="What are the biggest risks with this repo?">Biggest risks?</button>
+          <button class="ai-chat-chip" data-q="What does the growth trajectory look like?">Growth trajectory?</button>
+          <button class="ai-chat-chip" data-q="How do the metrics compare to similar repos?">How do metrics compare?</button>
+          <button class="ai-chat-chip" data-q="What would make this a strong buy signal?">What would make it a buy?</button>
+        </div>
+        <div class="ai-chat-messages" id="ai-chat-messages"></div>
+        <div class="ai-chat-input-row">
+          <input type="text" class="ai-chat-input" id="ai-chat-input" placeholder="Ask anything about this repo…" autocomplete="off" />
+          <button class="ai-chat-send" id="ai-chat-send" disabled>&#9654;</button>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="error-box" class="error-box" hidden></div>
@@ -150,44 +188,74 @@ import Base from '../layouts/Base.astro';
 
     if (!owner || !name) {
       showError('Missing repo owner or name.');
-    } else if (!supabaseUrl || !supabaseAnonKey) {
-      showError('Missing Supabase configuration.');
     } else {
-      const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-        auth: { persistSession: false }
-      });
-
       (async () => {
         try {
-          // 1. Growth metrics from our DB
-          const { data: growth, error: gErr } = await supabase
-            .from('repo_growth_metrics')
-            .select('*')
-            .eq('repo_owner', owner)
-            .eq('repo_name', name)
-            .single();
+          // 1. Growth metrics from static JSON
+          let growth: any = null;
+          let allReposData: any[] = [];
+          try {
+            const jsonResp = await fetch('/data/repos.json');
+            if (jsonResp.ok) {
+              const json = await jsonResp.json();
+              allReposData = json.repos || [];
+              const found = allReposData.find((r: any) => r.o === owner && r.n === name);
+              if (found) {
+                growth = {
+                  repo_owner: found.o,
+                  repo_name: found.n,
+                  repo_url: found.u,
+                  current_stars: found.s,
+                  current_forks: found.f,
+                  one_day_stars: found.d1s,
+                  seven_day_stars: found.d7s,
+                  one_month_stars: found.d1ms,
+                  three_month_stars: found.d3ms,
+                  one_day_forks: found.d1f,
+                  seven_day_forks: found.d7f,
+                  one_month_forks: found.d1mf,
+                  three_month_forks: found.d3mf,
+                };
+              }
+            }
+          } catch { /* JSON not available, will try Supabase fallback */ }
 
-          if (gErr || !growth) {
+          // Fallback to Supabase if JSON didn't have the repo
+          if (!growth && supabaseUrl && supabaseAnonKey) {
+            const sb = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } });
+            const { data: gData } = await sb
+              .from('repo_growth_metrics')
+              .select('*')
+              .eq('repo_owner', owner)
+              .eq('repo_name', name)
+              .single();
+            if (gData) growth = gData;
+          }
+
+          if (!growth) {
             showError(`Repo ${owner}/${name} not found in growth metrics.`);
             return;
           }
 
-          // 2. Daily snapshots
-          const { data: tracked } = await supabase
-            .from('tracked_repos')
-            .select('id')
-            .eq('repo_owner', owner)
-            .eq('repo_name', name)
-            .single();
-
+          // 2. Daily snapshots (still from Supabase — not in JSON)
           let dailySnapshots: { collected_on: string; stars: number; forks: number }[] = [];
-          if (tracked) {
-            const { data: daily } = await supabase
-              .from('repo_daily_metrics')
-              .select('collected_on, stars, forks')
-              .eq('tracked_repo_id', tracked.id)
-              .order('collected_on', { ascending: true });
-            dailySnapshots = daily || [];
+          if (supabaseUrl && supabaseAnonKey) {
+            const supabase = createClient(supabaseUrl, supabaseAnonKey, { auth: { persistSession: false } });
+            const { data: tracked } = await supabase
+              .from('tracked_repos')
+              .select('id')
+              .eq('repo_owner', owner)
+              .eq('repo_name', name)
+              .single();
+
+            if (tracked) {
+              const { data: daily } = await supabase
+                .from('repo_daily_metrics')
+                .select('collected_on, stars, forks')
+                .eq('tracked_repo_id', tracked.id)
+                .order('collected_on', { ascending: true });
+              dailySnapshots = daily || [];
+            }
           }
 
           // 3. GitHub API — repo info + recent activity
@@ -439,6 +507,100 @@ import Base from '../layouts/Base.astro';
             signalGrid.appendChild(card);
           }
 
+          // ── Momentum Model Breakdown ──
+          const d1f = growth.one_day_forks || 0;
+          const d7f = growth.seven_day_forks || 0;
+          const d1mf = growth.one_month_forks || 0;
+          const d3mf = growth.three_month_forks || 0;
+
+          // Step 1: Engagement (3x forks)
+          const E_total = stars + (3 * forks);
+          const E_1  = Math.max(0, d1  + (3 * d1f));
+          const E_7  = Math.max(0, d7  + (3 * d7f));
+          const E_30 = Math.max(0, d1m + (3 * d1mf));
+          const E_90 = Math.max(0, d3m + (3 * d3mf));
+
+          // Step 2: Ratio-based M_base — growth rate
+          const M_base = (0.75 * E_7 / (E_total + 1)) + (0.25 * E_30 / (E_total + 1));
+
+          // Step 3: Target Zone — hard cut <1k, sweet spot 1k-10k, R² >10k
+          let R_zone: number;
+          if (stars < 1000) R_zone = 0;
+          else if (stars <= 10000) R_zone = 1.0;
+          else R_zone = (10000 / stars) * (10000 / stars);
+
+          // Step 4: Quality filters
+          const H_1  = 1 - (0.4 * E_1 / (E_7 + 1));
+
+          const weeklyRatio = E_7 / (E_30 + 1);
+          const Q_s = weeklyRatio >= 0.25
+            ? Math.min(1.5, 1 + (weeklyRatio - 0.25))
+            : weeklyRatio / 0.25;
+
+          const monthlyRatio = E_30 / (E_90 + 1);
+          const C_90 = monthlyRatio >= 0.33
+            ? Math.min(1.5, 1 + (monthlyRatio - 0.33))
+            : monthlyRatio / 0.33;
+
+          // Step 5: Final Signal
+          const finalMomentum = Math.max(0, M_base * R_zone * H_1 * Q_s * C_90 * 10000);
+
+          const momentumSection = document.getElementById('momentum-section')!;
+          const momentumGrid = document.getElementById('momentum-grid')!;
+          momentumSection.hidden = false;
+
+          const fmtSignal = (v: number) => v >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
+
+          const momentumCards = [
+            {
+              label: 'M_base (Growth Rate)',
+              value: (M_base * 100).toFixed(2) + '%',
+              sub: '75%×7D + 25%×30D ratio',
+              cls: M_base > 0.01 ? 'positive' : 'neutral',
+            },
+            {
+              label: 'Target Zone (R)',
+              value: R_zone.toFixed(3) + '×',
+              sub: stars >= 1000 && stars <= 10000 ? '🎯 Sweet spot (1k–10k)' : stars < 1000 ? '⛔ Below 1k — excluded' : `Above sweet spot (R²=${R_zone.toFixed(4)})`,
+              cls: R_zone >= 0.8 ? 'positive' : R_zone > 0 ? 'neutral' : 'negative',
+            },
+            {
+              label: 'Hype Penalty (H₁)',
+              value: H_1.toFixed(3) + '×',
+              sub: H_1 >= 0.9 ? 'Organic growth' : H_1 >= 0.7 ? 'Slight spike' : 'Heavy 1d spike',
+              cls: H_1 >= 0.8 ? 'positive' : H_1 >= 0.6 ? 'neutral' : 'negative',
+            },
+            {
+              label: 'Steadiness (Qₛ)',
+              value: Q_s.toFixed(3) + '×',
+              sub: Q_s >= 1.2 ? 'Surging this week' : Q_s >= 0.9 ? 'Steady weekly' : Q_s >= 0.5 ? 'Slowing weekly' : 'Stalled weekly',
+              cls: Q_s >= 1.0 ? 'positive' : Q_s >= 0.5 ? 'neutral' : 'negative',
+            },
+            {
+              label: 'Consistency (C₉₀)',
+              value: C_90.toFixed(3) + '×',
+              sub: C_90 >= 1.2 ? 'Accelerating vs 3M' : C_90 >= 0.9 ? 'Steady vs 3M' : C_90 >= 0.5 ? 'Slowing vs 3M' : C_90 > 0 ? 'Decelerating' : 'No 3M data',
+              cls: C_90 >= 1.0 ? 'positive' : C_90 >= 0.5 ? 'neutral' : 'negative',
+            },
+            {
+              label: 'Final Signal',
+              value: fmtSignal(finalMomentum),
+              sub: finalMomentum >= 20 ? '🔥 Hot signal' : finalMomentum >= 5 ? '🟡 Warm signal' : finalMomentum > 0 ? 'Mild signal' : 'No signal',
+              cls: finalMomentum >= 20 ? 'positive' : finalMomentum >= 5 ? 'neutral' : '',
+            },
+          ];
+
+          for (const mc of momentumCards) {
+            const card = document.createElement('div');
+            card.className = 'stat-card';
+            card.innerHTML = `
+              <div class="stat-label">${mc.label}</div>
+              <div class="stat-value ${mc.cls || ''}">${mc.value}</div>
+              ${mc.sub ? `<div class="stat-sub">${mc.sub}</div>` : ''}
+            `;
+            momentumGrid.appendChild(card);
+          }
+
           // ── Investment Thesis ──
           const thesisList = document.getElementById('thesis-list')!;
           const thesisPoints: string[] = [];
@@ -609,38 +771,37 @@ import Base from '../layouts/Base.astro';
             actList.appendChild(row);
           }
 
-          // ── Competitive Landscape ──
-          // Search for repos with similar topics
-          if (ghInfo?.topics?.length > 0) {
-            const mainTopic = ghInfo.topics[0];
-            // Fetch repos with similar names/growth in same topic area
-            const { data: similar } = await supabase
-              .from('repo_growth_metrics')
-              .select('repo_owner, repo_name, current_stars, seven_day_stars, one_month_stars')
-              .neq('repo_owner', owner)
-              .gte('current_stars', Math.max(100, Math.round(stars * 0.1)))
-              .lte('current_stars', stars * 10)
-              .gte('seven_day_stars', 1)
-              .order('seven_day_stars', { ascending: false })
-              .limit(20);
+          // ── Competitive Landscape (from static JSON) ──
+          if (allReposData.length > 0) {
+            const minStars = Math.max(100, Math.round(stars * 0.1));
+            const maxStars = stars * 10;
 
-            if (similar && similar.length > 0) {
+            const similar = allReposData
+              .filter((r: any) =>
+                r.o !== owner &&
+                r.s >= minStars &&
+                r.s <= maxStars &&
+                r.d7s >= 1
+              )
+              .sort((a: any, b: any) => b.d7s - a.d7s)
+              .slice(0, 6);
+
+            if (similar.length > 0) {
               const compSection = document.getElementById('comp-section')!;
               const compGrid = document.getElementById('comp-grid')!;
               compSection.hidden = false;
 
-              // Take top 6
-              for (const s of similar.slice(0, 6)) {
+              for (const s of similar) {
                 const card = document.createElement('div');
                 card.className = 'comp-card';
-                const rate = s.current_stars > 0 ? (s.seven_day_stars / s.current_stars * 100).toFixed(1) : '0.0';
+                const rate = s.s > 0 ? (s.d7s / s.s * 100).toFixed(1) : '0.0';
                 card.innerHTML = `
                   <div class="comp-card-name">
-                    <a href="/repo?owner=${encodeURIComponent(s.repo_owner)}&name=${encodeURIComponent(s.repo_name)}">${s.repo_owner}/${s.repo_name}</a>
+                    <a href="/repo?owner=${encodeURIComponent(s.o)}&name=${encodeURIComponent(s.n)}">${s.o}/${s.n}</a>
                   </div>
                   <div class="comp-card-stats">
-                    <span>★ ${fmt.format(s.current_stars)}</span>
-                    <span class="positive">+${fmt.format(s.seven_day_stars)} 7d</span>
+                    <span>★ ${fmt.format(s.s)}</span>
+                    <span class="positive">+${fmt.format(s.d7s)} 7d</span>
                     <span>${rate}%</span>
                   </div>
                 `;
@@ -736,7 +897,7 @@ import Base from '../layouts/Base.astro';
 
           // Star history chart
           if (dailySnapshots.length >= 2) {
-            drawChart(dailySnapshots);
+            initChart(dailySnapshots);
           } else {
             const chartSection = document.querySelector('.chart-section') as HTMLElement;
             if (chartSection) {
@@ -746,121 +907,610 @@ import Base from '../layouts/Base.astro';
               chartSection.querySelector('.chart-container')!.replaceWith(note);
             }
           }
+
+          // ── AI Chat Panel ──
+          const GEMINI_KEY = (import.meta as any).env?.PUBLIC_GEMINI_API_KEY || '';
+          const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse&key=${GEMINI_KEY}`;
+
+          // Build system prompt with all repo context
+          const systemLines: string[] = [];
+          systemLines.push(`You are an expert startup & open-source investment analyst. The user is asking about the GitHub repo "${owner}/${name}".`);
+          systemLines.push(`Answer concisely but with strong analytical depth. Use specific numbers from the data when relevant. Be direct about risk and opportunity.`);
+          systemLines.push('');
+          systemLines.push('=== REPO OVERVIEW ===');
+          if (ghInfo?.description) systemLines.push(`Description: ${ghInfo.description}`);
+          if (ghInfo?.language) systemLines.push(`Primary language: ${ghInfo.language}`);
+          if (ghInfo?.license?.spdx_id) systemLines.push(`License: ${ghInfo.license.spdx_id}`);
+          if (ageMonths) systemLines.push(`Age: ${ageMonths} months`);
+          if (ghInfo?.topics?.length) systemLines.push(`Topics: ${ghInfo.topics.join(', ')}`);
+          systemLines.push('');
+          systemLines.push('=== STAR & FORK METRICS ===');
+          systemLines.push(`Current stars: ${fmt.format(stars)}`);
+          systemLines.push(`Current forks: ${fmt.format(forks)}`);
+          systemLines.push(`Fork-to-star ratio: ${forkStarRatio.toFixed(1)}%`);
+          if (starsPerMonth) systemLines.push(`Avg stars/month (lifetime): ${fmt.format(starsPerMonth)}`);
+          systemLines.push(`1-day stars: ${delta(d1)}`);
+          systemLines.push(`7-day stars: ${delta(d7)} (${pct(rate7d)} growth, ${starsPerDay7d.toFixed(1)}/day)`);
+          systemLines.push(`1-month stars: ${delta(d1m)} (${pct(rate1m)} growth, ${starsPerDay1m.toFixed(1)}/day)`);
+          systemLines.push(`3-month stars: ${delta(d3m)} (${pct(rate3m)} growth, ${starsPerDay3m.toFixed(1)}/day)`);
+          systemLines.push('');
+          systemLines.push('=== GROWTH DYNAMICS ===');
+          systemLines.push(`Acceleration (7d vs monthly avg): ${acceleration > 0 ? '+' : ''}${acceleration.toFixed(1)}%`);
+          systemLines.push(`6-month projection (at current 7d rate): ${fmt.format(projected6m)} stars`);
+          systemLines.push('');
+          systemLines.push('=== DEAL FLOW SIGNAL MODEL ===');
+          systemLines.push(`Total Engagement (E_total = stars + 3×forks): ${fmt.format(E_total)}`);
+          systemLines.push(`Growth Rate (M_base = 75%×7D + 25%×30D ratio vs E_total): ${(M_base * 100).toFixed(2)}%`);
+          systemLines.push(`Target Zone (R): ${R_zone.toFixed(3)}× — ${stars < 1000 ? 'EXCLUDED (below 1k)' : stars <= 10000 ? 'Sweet spot (1k-10k)' : 'Penalized R²=' + R_zone.toFixed(4) + ' (above 10k)'}`);
+          systemLines.push(`Hype Penalty (H_1, penalizes 1D spikes): ${H_1.toFixed(3)}×`);
+          systemLines.push(`Steadiness (Q_s, 7D vs 30D weekly pace): ${Q_s.toFixed(3)}× — ${Q_s >= 1.0 ? 'surging' : Q_s >= 0.5 ? 'moderate' : 'stalled'}`);
+          systemLines.push(`Consistency (C_90, 30D vs 90D monthly pace): ${C_90.toFixed(3)}× — ${C_90 >= 1.0 ? 'accelerating' : C_90 >= 0.5 ? 'steady' : 'decelerating'}`);
+          systemLines.push(`Final Signal Score: ${fmtSignal(finalMomentum)} (Hot ≥20, Warm ≥5, model heavily favors 1k-10k star repos)`);
+          systemLines.push('');
+          systemLines.push('=== DEVELOPMENT ACTIVITY ===');
+          if (daysSinceCommit !== null) systemLines.push(`Last commit: ${daysSinceCommit === 0 ? 'today' : daysSinceCommit + ' days ago'}`);
+          systemLines.push(`Commits in last 30 days: ${commitsLast30d}+`);
+          systemLines.push(`Contributors: ${numContributors}+`);
+          if (daysSinceRelease !== null) systemLines.push(`Last release: ${daysSinceRelease} days ago${lastRelease?.tag_name ? ' (' + lastRelease.tag_name + ')' : ''}`);
+          systemLines.push(`Open PRs: ${openPRs > 0 ? openPRs + '+' : '0 (from first page)'}`);
+          if (ghInfo?.open_issues_count !== undefined) systemLines.push(`Open issues: ${fmt.format(ghInfo.open_issues_count)}`);
+          systemLines.push('');
+          systemLines.push('=== INVESTMENT VERDICT ===');
+          systemLines.push(`Score: ${Math.round(score)}/100`);
+          systemLines.push(`Level: ${verdictText}`);
+          systemLines.push(`Assessment: ${verdictDesc}`);
+          systemLines.push('');
+          systemLines.push('=== INVESTMENT SIGNALS ===');
+          for (const s of signals) {
+            systemLines.push(`${s.positive ? '[+]' : '[-]'} (weight ${s.weight}) ${s.label}`);
+          }
+          systemLines.push('');
+          systemLines.push('=== THESIS POINTS ===');
+          for (const tp of thesisPoints) {
+            systemLines.push(`• ${tp}`);
+          }
+          systemLines.push('');
+          systemLines.push('=== FLAGS ===');
+          for (const f of flags) {
+            systemLines.push(`[${f.level.toUpperCase()}] ${f.title} — ${f.detail}`);
+          }
+
+          if (recentCommits.length > 0) {
+            systemLines.push('');
+            systemLines.push('=== RECENT COMMITS (up to 10) ===');
+            for (const c of recentCommits.slice(0, 10)) {
+              const msg = c.commit?.message?.split('\n')[0] || '';
+              const d = c.commit?.author?.date ? c.commit.author.date.slice(0, 10) : '';
+              const who = c.commit?.author?.name || '';
+              systemLines.push(`${d} [${who}] ${msg}`);
+            }
+          }
+
+          if (recentReleases.length > 0) {
+            systemLines.push('');
+            systemLines.push('=== RECENT RELEASES ===');
+            for (const rel of recentReleases) {
+              const d = rel.published_at ? rel.published_at.slice(0, 10) : '';
+              systemLines.push(`${d} ${rel.tag_name || ''} — ${rel.name || 'No title'}`);
+            }
+          }
+
+          if (contributors.length > 0) {
+            systemLines.push('');
+            systemLines.push('=== TOP CONTRIBUTORS ===');
+            for (const c of contributors.slice(0, 10)) {
+              systemLines.push(`${c.login} (${c.contributions} contributions)`);
+            }
+          }
+
+          const systemPrompt = systemLines.join('\n');
+
+          // Chat state
+          const chatHistory: { role: string; parts: { text: string }[] }[] = [];
+          let chatBusy = false;
+
+          // DOM refs
+          const chatPanel = document.getElementById('ai-chat-panel')!;
+          const chatHeader = document.getElementById('ai-chat-header')!;
+          const chatToggle = document.getElementById('ai-chat-toggle')!;
+          const chatBody = document.getElementById('ai-chat-body')!;
+          const chatMessages = document.getElementById('ai-chat-messages')!;
+          const chatInput = document.getElementById('ai-chat-input') as HTMLInputElement;
+          const chatSend = document.getElementById('ai-chat-send') as HTMLButtonElement;
+          const chatChips = document.getElementById('ai-chat-chips')!;
+
+          // Toggle panel
+          chatHeader.addEventListener('click', () => {
+            chatPanel.classList.toggle('ai-chat-collapsed');
+            chatToggle.innerHTML = chatPanel.classList.contains('ai-chat-collapsed') ? '&#9650;' : '&#9660;';
+            if (!chatPanel.classList.contains('ai-chat-collapsed')) {
+              setTimeout(() => chatInput.focus(), 200);
+            }
+          });
+
+          // Enable/disable send button
+          chatInput.addEventListener('input', () => {
+            chatSend.disabled = chatInput.value.trim().length === 0 || chatBusy;
+          });
+
+          // Send on Enter
+          chatInput.addEventListener('keydown', (e: KeyboardEvent) => {
+            if (e.key === 'Enter' && !e.shiftKey && chatInput.value.trim() && !chatBusy) {
+              e.preventDefault();
+              sendMessage(chatInput.value.trim());
+            }
+          });
+
+          // Send button click
+          chatSend.addEventListener('click', () => {
+            if (chatInput.value.trim() && !chatBusy) {
+              sendMessage(chatInput.value.trim());
+            }
+          });
+
+          // Chip clicks
+          chatChips.querySelectorAll('.ai-chat-chip').forEach(chip => {
+            chip.addEventListener('click', () => {
+              const q = (chip as HTMLElement).dataset.q || chip.textContent || '';
+              if (q && !chatBusy) sendMessage(q);
+            });
+          });
+
+          // Simple markdown formatter
+          function formatMarkdown(text: string): string {
+            let html = text;
+            // Code blocks
+            html = html.replace(/```(\w*)\n([\s\S]*?)```/g, '<pre><code>$2</code></pre>');
+            // Inline code
+            html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+            // Headings (### h3, ## h2, # h1)
+            html = html.replace(/^### (.+)$/gm, '<h4 class="ai-chat-h">$1</h4>');
+            html = html.replace(/^## (.+)$/gm, '<h4 class="ai-chat-h">$1</h4>');
+            html = html.replace(/^# (.+)$/gm, '<h4 class="ai-chat-h">$1</h4>');
+            // Bold
+            html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+            // Italic
+            html = html.replace(/\*(.+?)\*/g, '<em>$1</em>');
+            // Bullet lists
+            html = html.replace(/^[\-\*] (.+)$/gm, '<li>$1</li>');
+            html = html.replace(/(<li>.*<\/li>)/s, '<ul>$1</ul>');
+            // Fix multiple <ul> wrapping
+            html = html.replace(/<\/ul>\s*<ul>/g, '');
+            // Numbered lists
+            html = html.replace(/^\d+\. (.+)$/gm, '<li>$1</li>');
+            // Paragraphs (double newlines)
+            html = html.replace(/\n\n/g, '</p><p>');
+            html = '<p>' + html + '</p>';
+            html = html.replace(/<p>\s*<\/p>/g, '');
+            // Clean up <p> around block elements
+            html = html.replace(/<p>\s*(<ul>|<ol>|<pre>|<li>|<h4)/g, '$1');
+            html = html.replace(/(<\/ul>|<\/ol>|<\/pre>|<\/li>|<\/h4>)\s*<\/p>/g, '$1');
+            return html;
+          }
+
+          function addMessage(role: 'user' | 'ai', text: string) {
+            const div = document.createElement('div');
+            div.className = role === 'user' ? 'ai-chat-msg ai-chat-msg-user' : 'ai-chat-msg ai-chat-msg-ai';
+            if (role === 'ai') {
+              div.innerHTML = formatMarkdown(text);
+            } else {
+              div.textContent = text;
+            }
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return div;
+          }
+
+          function addTyping(): HTMLElement {
+            const div = document.createElement('div');
+            div.className = 'ai-chat-typing';
+            div.innerHTML = '<span></span><span></span><span></span>';
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+            return div;
+          }
+
+          function showChatError(msg: string) {
+            const div = document.createElement('div');
+            div.className = 'ai-chat-error';
+            div.textContent = msg;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+          }
+
+          async function sendMessage(text: string) {
+            if (chatBusy) return;
+            chatBusy = true;
+            chatSend.disabled = true;
+            chatInput.value = '';
+
+            // Hide chips after first message
+            chatChips.style.display = 'none';
+
+            // Add user message
+            addMessage('user', text);
+            chatHistory.push({ role: 'user', parts: [{ text }] });
+
+            const typingEl = addTyping();
+
+            try {
+              if (!GEMINI_KEY) {
+                throw new Error('Missing Gemini API key. Set PUBLIC_GEMINI_API_KEY in your .env file.');
+              }
+
+              const body = {
+                system_instruction: { parts: [{ text: systemPrompt }] },
+                contents: chatHistory,
+                generationConfig: {
+                  temperature: 0.7,
+                  topP: 0.9,
+                  maxOutputTokens: 2048,
+                },
+              };
+
+              const resp = await fetch(GEMINI_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body),
+              });
+
+              if (!resp.ok) {
+                const errData = await resp.text();
+                throw new Error(`API error ${resp.status}: ${errData.slice(0, 200)}`);
+              }
+
+              // Stream SSE response
+              const reader = resp.body!.getReader();
+              const decoder = new TextDecoder();
+              let fullText = '';
+              let aiDiv: HTMLElement | null = null;
+              let buffer = '';
+
+              typingEl.remove();
+
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+
+                for (const line of lines) {
+                  if (!line.startsWith('data: ')) continue;
+                  const jsonStr = line.slice(6).trim();
+                  if (!jsonStr || jsonStr === '[DONE]') continue;
+
+                  try {
+                    const parsed = JSON.parse(jsonStr);
+                    const chunk = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (chunk) {
+                      fullText += chunk;
+                      if (!aiDiv) {
+                        aiDiv = addMessage('ai', fullText);
+                      } else {
+                        aiDiv.innerHTML = formatMarkdown(fullText);
+                      }
+                      chatMessages.scrollTop = chatMessages.scrollHeight;
+                    }
+                  } catch { /* skip malformed JSON */ }
+                }
+              }
+
+              // If no streaming happened, check if response is non-SSE JSON
+              if (!fullText) {
+                typingEl.remove();
+                // Try parsing the entire response as regular JSON
+                try {
+                  buffer += decoder.decode();
+                  // The whole response might be one big JSON if SSE didn't kick in
+                  const allText = buffer;
+                  if (allText.startsWith('data: ')) {
+                    const lines2 = allText.split('\n');
+                    for (const l of lines2) {
+                      if (!l.startsWith('data: ')) continue;
+                      const js = l.slice(6).trim();
+                      if (!js || js === '[DONE]') continue;
+                      try {
+                        const p = JSON.parse(js);
+                        const c = p.candidates?.[0]?.content?.parts?.[0]?.text;
+                        if (c) fullText += c;
+                      } catch {}
+                    }
+                  }
+                  if (fullText) {
+                    addMessage('ai', fullText);
+                  } else {
+                    showChatError('No response received from AI.');
+                  }
+                } catch {
+                  showChatError('Failed to parse AI response.');
+                }
+              }
+
+              // Add to history
+              if (fullText) {
+                chatHistory.push({ role: 'model', parts: [{ text: fullText }] });
+              }
+
+            } catch (err: any) {
+              typingEl.remove();
+              showChatError(err.message || 'Something went wrong. Please try again.');
+            } finally {
+              chatBusy = false;
+              chatSend.disabled = chatInput.value.trim().length === 0;
+            }
+          }
+
         } catch (err: any) {
           showError(`Error loading repo data: ${err.message}`);
         }
       })();
     }
 
-    function drawChart(data: { collected_on: string; stars: number }[]) {
+    // ── Interactive Chart.js chart ──
+    import { Chart, registerables } from 'chart.js';
+    Chart.register(...registerables);
+
+    let chartInstance: Chart | null = null;
+    let chartSnapshots: { collected_on: string; stars: number }[] = [];
+
+    function getThemeColors() {
+      const style = getComputedStyle(document.documentElement);
+      const accent = style.getPropertyValue('--accent').trim() || '#4f8ff7';
+      const green = style.getPropertyValue('--green').trim() || '#3fb950';
+      const red = style.getPropertyValue('--red').trim() || '#f85149';
+      const gridColor = style.getPropertyValue('--border').trim() || '#d0d7de';
+      const labelColor = style.getPropertyValue('--text-tertiary').trim() || '#656d76';
+      const tooltipBg = style.getPropertyValue('--bg-card').trim() || '#ffffff';
+      const tooltipText = style.getPropertyValue('--text-primary').trim() || '#1f2328';
+      const tooltipBorder = style.getPropertyValue('--border').trim() || '#d0d7de';
+      return { accent, green, red, gridColor, labelColor, tooltipBg, tooltipText, tooltipBorder };
+    }
+
+    function parseColor(hex: string): { r: number; g: number; b: number } {
+      const c = hex.replace('#', '');
+      return {
+        r: parseInt(c.substring(0, 2), 16),
+        g: parseInt(c.substring(2, 4), 16),
+        b: parseInt(c.substring(4, 6), 16),
+      };
+    }
+
+    function buildLineChart(sorted: { collected_on: string; stars: number }[]) {
       const canvas = document.getElementById('star-chart') as HTMLCanvasElement;
       if (!canvas) return;
 
-      // Read theme colors from CSS custom properties
-      const style = getComputedStyle(document.documentElement);
-      const bgColor = style.getPropertyValue('--bg-primary').trim() || '#0d1117';
-      const gridColor = style.getPropertyValue('--border-primary').trim() || '#21262d';
-      const labelColor = style.getPropertyValue('--text-tertiary').trim() || '#484f58';
-      const accentColor = style.getPropertyValue('--accent').trim() || '#58a6ff';
+      if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
 
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.parentElement!.getBoundingClientRect();
-      canvas.width = rect.width * dpr;
-      canvas.height = 300 * dpr;
-      canvas.style.width = rect.width + 'px';
-      canvas.style.height = '300px';
+      const colors = getThemeColors();
+      const { r, g, b } = parseColor(colors.accent);
 
-      const ctx = canvas.getContext('2d')!;
-      ctx.scale(dpr, dpr);
+      const labels = sorted.map(d => d.collected_on);
+      const data = sorted.map(d => d.stars);
 
-      const W = rect.width;
-      const H = 300;
-      const pad = { top: 20, right: 20, bottom: 40, left: 60 };
-      const plotW = W - pad.left - pad.right;
-      const plotH = H - pad.top - pad.bottom;
+      chartInstance = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Stars',
+            data,
+            borderColor: colors.accent,
+            backgroundColor: (ctx: any) => {
+              const chart = ctx.chart;
+              const { ctx: canvasCtx, chartArea } = chart;
+              if (!chartArea) return `rgba(${r},${g},${b},0.1)`;
+              const gradient = canvasCtx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+              gradient.addColorStop(0, `rgba(${r},${g},${b},0.25)`);
+              gradient.addColorStop(1, `rgba(${r},${g},${b},0.02)`);
+              return gradient;
+            },
+            fill: true,
+            tension: 0.35,
+            borderWidth: 2.5,
+            pointRadius: sorted.length > 30 ? 0 : 4,
+            pointHoverRadius: 7,
+            pointBackgroundColor: colors.accent,
+            pointBorderColor: colors.accent,
+            pointHoverBackgroundColor: '#fff',
+            pointHoverBorderWidth: 3,
+            pointHoverBorderColor: colors.accent,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: {
+            duration: 800,
+            easing: 'easeOutQuart',
+          },
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              titleColor: colors.tooltipText,
+              bodyColor: colors.tooltipText,
+              borderColor: colors.tooltipBorder,
+              borderWidth: 1,
+              cornerRadius: 8,
+              padding: 12,
+              displayColors: false,
+              titleFont: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11, weight: 'normal' as const },
+              bodyFont: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 14, weight: 'bold' as const },
+              callbacks: {
+                title: (items: any[]) => items[0]?.label || '',
+                label: (item: any) => {
+                  const val = item.raw as number;
+                  const idx = item.dataIndex;
+                  const prevVal = idx > 0 ? (item.dataset.data[idx - 1] as number) : val;
+                  const diff = val - prevVal;
+                  const diffStr = diff > 0 ? ` (+${fmt.format(diff)})` : diff < 0 ? ` (${fmt.format(diff)})` : '';
+                  return `${fmt.format(val)} stars${diffStr}`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { color: colors.gridColor, lineWidth: 0.5 },
+              ticks: {
+                color: colors.labelColor,
+                font: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11 },
+                maxRotation: 0,
+                maxTicksLimit: 8,
+                callback: function(val: any, index: number) {
+                  const label = labels[index];
+                  return label ? label.slice(5) : '';
+                },
+              },
+              border: { display: false },
+            },
+            y: {
+              grid: { color: colors.gridColor, lineWidth: 0.5 },
+              ticks: {
+                color: colors.labelColor,
+                font: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11 },
+                callback: (val: any) => fmt.format(val as number),
+                maxTicksLimit: 6,
+              },
+              border: { display: false },
+            },
+          },
+        },
+      });
+    }
 
-      const sorted = [...data].sort((a, b) => a.collected_on.localeCompare(b.collected_on));
-      const stars = sorted.map(d => d.stars);
-      const minStars = Math.min(...stars);
-      const maxStars = Math.max(...stars);
-      const range = maxStars - minStars || 1;
+    function buildBarChart(sorted: { collected_on: string; stars: number }[]) {
+      const canvas = document.getElementById('star-chart') as HTMLCanvasElement;
+      if (!canvas) return;
 
-      // Background
-      ctx.fillStyle = bgColor;
-      ctx.fillRect(0, 0, W, H);
+      if (chartInstance) { chartInstance.destroy(); chartInstance = null; }
 
-      // Grid
-      ctx.strokeStyle = gridColor;
-      ctx.lineWidth = 1;
-      const gridLines = 5;
-      for (let i = 0; i <= gridLines; i++) {
-        const y = pad.top + (plotH / gridLines) * i;
-        ctx.beginPath();
-        ctx.moveTo(pad.left, y);
-        ctx.lineTo(W - pad.right, y);
-        ctx.stroke();
-        const val = maxStars - (range / gridLines) * i;
-        ctx.fillStyle = labelColor;
-        ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.fillText(fmt.format(Math.round(val)), pad.left - 8, y + 4);
+      const colors = getThemeColors();
+
+      // Compute daily deltas
+      const labels: string[] = [];
+      const deltas: number[] = [];
+      for (let i = 1; i < sorted.length; i++) {
+        labels.push(sorted[i].collected_on);
+        deltas.push(sorted[i].stars - sorted[i - 1].stars);
       }
 
-      // Line
-      ctx.strokeStyle = accentColor;
-      ctx.lineWidth = 2;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
+      const barColors = deltas.map(d => d >= 0 ? colors.green : colors.red);
+      const hoverColors = deltas.map(d => {
+        const { r, g, b } = parseColor(d >= 0 ? colors.green : colors.red);
+        return `rgba(${r},${g},${b},0.7)`;
+      });
 
-      for (let i = 0; i < sorted.length; i++) {
-        const x = pad.left + (i / (sorted.length - 1)) * plotW;
-        const y = pad.top + plotH - ((sorted[i].stars - minStars) / range) * plotH;
-        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+      chartInstance = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Daily Change',
+            data: deltas,
+            backgroundColor: barColors,
+            hoverBackgroundColor: hoverColors,
+            borderRadius: 3,
+            borderSkipped: false,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: {
+            duration: 600,
+            easing: 'easeOutQuart',
+          },
+          interaction: {
+            mode: 'index',
+            intersect: false,
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: colors.tooltipBg,
+              titleColor: colors.tooltipText,
+              bodyColor: colors.tooltipText,
+              borderColor: colors.tooltipBorder,
+              borderWidth: 1,
+              cornerRadius: 8,
+              padding: 12,
+              displayColors: false,
+              titleFont: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11, weight: 'normal' as const },
+              bodyFont: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 14, weight: 'bold' as const },
+              callbacks: {
+                title: (items: any[]) => items[0]?.label || '',
+                label: (item: any) => {
+                  const val = item.raw as number;
+                  const sign = val >= 0 ? '+' : '';
+                  return `${sign}${fmt.format(val)} stars`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              ticks: {
+                color: colors.labelColor,
+                font: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11 },
+                maxRotation: 0,
+                maxTicksLimit: 8,
+                callback: function(val: any, index: number) {
+                  const label = labels[index];
+                  return label ? label.slice(5) : '';
+                },
+              },
+              border: { display: false },
+            },
+            y: {
+              grid: { color: colors.gridColor, lineWidth: 0.5 },
+              ticks: {
+                color: colors.labelColor,
+                font: { family: '-apple-system, BlinkMacSystemFont, sans-serif', size: 11 },
+                callback: (val: any) => {
+                  const n = val as number;
+                  return n >= 0 ? '+' + fmt.format(n) : fmt.format(n);
+                },
+                maxTicksLimit: 6,
+              },
+              border: { display: false },
+            },
+          },
+        },
+      });
+    }
 
-      // Fill under — extract RGB from accent to create transparent version
-      const lastX = pad.left + plotW;
-      const baseY = pad.top + plotH;
-      ctx.lineTo(lastX, baseY);
-      ctx.lineTo(pad.left, baseY);
-      ctx.closePath();
-      // Parse the accent color to create a translucent fill
-      const tempEl = document.createElement('div');
-      tempEl.style.color = accentColor;
-      document.body.appendChild(tempEl);
-      const rgb = getComputedStyle(tempEl).color;
-      document.body.removeChild(tempEl);
-      const match = rgb.match(/(\d+),\s*(\d+),\s*(\d+)/);
-      ctx.fillStyle = match
-        ? `rgba(${match[1]}, ${match[2]}, ${match[3]}, 0.08)`
-        : 'rgba(88, 166, 255, 0.08)';
-      ctx.fill();
+    function initChart(data: { collected_on: string; stars: number }[]) {
+      chartSnapshots = [...data].sort((a, b) => a.collected_on.localeCompare(b.collected_on));
+      buildLineChart(chartSnapshots);
 
-      // Dots
-      ctx.fillStyle = accentColor;
-      for (let i = 0; i < sorted.length; i++) {
-        const x = pad.left + (i / (sorted.length - 1)) * plotW;
-        const y = pad.top + plotH - ((sorted[i].stars - minStars) / range) * plotH;
-        ctx.beginPath();
-        ctx.arc(x, y, 4, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      // Tab switching
+      const tabs = document.querySelectorAll<HTMLButtonElement>('.chart-tab');
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          tabs.forEach(t => t.classList.remove('active'));
+          tab.classList.add('active');
+          const mode = tab.dataset.chart;
+          if (mode === 'bar') buildBarChart(chartSnapshots);
+          else buildLineChart(chartSnapshots);
+        });
+      });
 
-      // Labels
-      ctx.fillStyle = labelColor;
-      ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
-      ctx.textAlign = 'center';
-      const labelIndices = [0];
-      if (sorted.length > 2) {
-        const step = Math.max(1, Math.floor((sorted.length - 1) / 4));
-        for (let i = step; i < sorted.length - 1; i += step) labelIndices.push(i);
-      }
-      labelIndices.push(sorted.length - 1);
-      for (const i of labelIndices) {
-        const x = pad.left + (i / (sorted.length - 1)) * plotW;
-        ctx.fillText(sorted[i].collected_on.slice(5), x, H - pad.bottom + 20);
-      }
+      // Re-render on theme change
+      const observer = new MutationObserver(() => {
+        const activeTab = document.querySelector('.chart-tab.active') as HTMLElement;
+        const mode = activeTab?.dataset?.chart || 'line';
+        if (mode === 'bar') buildBarChart(chartSnapshots);
+        else buildLineChart(chartSnapshots);
+      });
+      observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     }
   </script>
 </Base>

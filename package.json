@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
+    "prebuild": "node ./scripts/export-data.mjs",
     "preview": "astro preview",
     "check": "astro check",
-    "ingest:minute": "node ./scripts/poll-collect-metrics-minute.js"
+    "ingest:minute": "node ./scripts/poll-collect-metrics-minute.js",
+    "export-data": "node ./scripts/export-data.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.4",

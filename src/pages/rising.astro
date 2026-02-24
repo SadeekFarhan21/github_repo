@@ -17,7 +17,7 @@ import Base from '../layouts/Base.astro';
       <span class="summary-stat-value" id="sum-total">—</span>
     </div>
     <div class="summary-stat">
-      <span class="summary-stat-label">Hot (10+ momentum)</span>
+      <span class="summary-stat-label">Hot (20+ signal)</span>
       <span class="summary-stat-value positive" id="sum-hot">—</span>
     </div>
     <div class="summary-stat">
@@ -48,17 +48,17 @@ import Base from '../layouts/Base.astro';
 
   <div class="filter-bar">
     <div class="filter-group">
-      <label>Stars</label>
+      <label for="min-stars">Stars</label>
       <input type="number" id="min-stars" value="0" min="0" placeholder="Min" />
       <span class="filter-sep">&ndash;</span>
-      <input type="number" id="max-stars" value="" min="0" placeholder="No limit" />
+      <input type="number" id="max-stars" value="" min="0" placeholder="No limit" aria-label="Max stars" />
     </div>
     <div class="filter-group">
-      <label>Min 7d growth</label>
+      <label for="min-7d">Min 7d growth</label>
       <input type="number" id="min-7d" value="0" min="0" placeholder="0" />
     </div>
     <div class="filter-group">
-      <label>Sort by</label>
+      <label for="sort-select">Sort by</label>
       <select id="sort-select">
         <option value="momentum" selected>Momentum Score</option>
         <option value="seven_day_stars">7d Stars Gained</option>
@@ -100,10 +100,7 @@ import Base from '../layouts/Base.astro';
   </div>
 
   <script>
-    import { createClient } from '@supabase/supabase-js';
-
     type GrowthMetricRow = {
-      repo_id: number | null;
       repo_owner: string;
       repo_name: string;
       repo_url: string;
@@ -113,6 +110,10 @@ import Base from '../layouts/Base.astro';
       seven_day_stars: number;
       one_month_stars: number;
       three_month_stars: number;
+      one_day_forks: number;
+      seven_day_forks: number;
+      one_month_forks: number;
+      three_month_forks: number;
     };
 
     type ScoredRow = GrowthMetricRow & {
@@ -121,9 +122,6 @@ import Base from '../layouts/Base.astro';
       acceleration: number;
       category: string;
     };
-
-    const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 
     const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
     const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
@@ -148,10 +146,10 @@ import Base from '../layouts/Base.astro';
     let sortKey = 'momentum';
     let sortAsc = false;
     let currentPage = 0;
+    let rawData: GrowthMetricRow[] = [];
     let allData: ScoredRow[] = [];
     let filteredData: ScoredRow[] = [];
     let activeCat = 'all';
-    let supabase: ReturnType<typeof createClient> | null = null;
 
     // ── Watchlist helpers ──
     function getWatchlist(): string[] {
@@ -191,13 +189,40 @@ import Base from '../layouts/Base.astro';
       return 'other';
     }
 
-    // ── Scoring ──
+    // ── Scoring — Open-Source Freemium Deal Flow Model ──
     function computeMomentum(r: GrowthMetricRow): number {
-      if (r.current_stars === 0) return 0;
-      const rate7d  = (r.seven_day_stars / r.current_stars) * 100;
-      const rate1m  = (r.one_month_stars / r.current_stars) * 100;
-      const rate3m  = (r.three_month_stars / r.current_stars) * 100;
-      return (rate7d * 3) + (rate1m * 2) + (rate3m * 1);
+      // Step 1: Engagement base  E_t = S_t + 3×F_t  (forks weighted 3x)
+      const E_total = r.current_stars + (3 * r.current_forks);
+      const E_1  = Math.max(0, r.one_day_stars      + (3 * r.one_day_forks));
+      const E_7  = Math.max(0, r.seven_day_stars    + (3 * r.seven_day_forks));
+      const E_30 = Math.max(0, r.one_month_stars    + (3 * r.one_month_forks));
+      const E_90 = Math.max(0, r.three_month_stars  + (3 * r.three_month_forks));
+
+      // Step 2: Core Momentum — ratio-based to measure growth rate
+      const M_base = (0.75 * E_7 / (E_total + 1)) + (0.25 * E_30 / (E_total + 1));
+
+      // Step 3: Target Zone — hard cut <1k, sweet spot 1k-10k, R² penalty >10k
+      const S = r.current_stars;
+      let R: number;
+      if (S < 1000) R = 0;
+      else if (S <= 10000) R = 1.0;
+      else R = (10000 / S) * (10000 / S);
+
+      // Step 4: Quality & Steadiness Filters
+      const H_1  = 1 - (0.4 * E_1 / (E_7 + 1));                       // Hype penalty
+
+      const weeklyRatio = E_7 / (E_30 + 1);                            // 7d steadiness
+      const Q_s = weeklyRatio >= 0.25                                   //  ≥0.25 = surging → reward up to 1.5×
+        ? Math.min(1.5, 1 + (weeklyRatio - 0.25))                      //  <0.25 = slowing → penalize proportionally
+        : weeklyRatio / 0.25;
+
+      const monthlyRatio = E_30 / (E_90 + 1);                          // 30d consistency
+      const C_90 = monthlyRatio >= 0.33                                 //  ≥0.33 = accelerating → reward up to 1.5×
+        ? Math.min(1.5, 1 + (monthlyRatio - 0.33))                     //  <0.33 = slowing → penalize proportionally
+        : monthlyRatio / 0.33;
+
+      // Step 5: Final Signal × 10,000
+      return Math.max(0, M_base * R * H_1 * Q_s * C_90 * 10000);
     }
 
     function computeAcceleration(r: GrowthMetricRow): number {
@@ -226,8 +251,8 @@ import Base from '../layouts/Base.astro';
     }
 
     function momentumCls(v: number): string {
-      if (v >= 10) return 'momentum-hot';
-      if (v >= 3) return 'momentum-warm';
+      if (v >= 20) return 'momentum-hot';
+      if (v >= 5) return 'momentum-warm';
       if (v > 0) return 'momentum-mild';
       return 'neutral';
     }
@@ -296,7 +321,7 @@ import Base from '../layouts/Base.astro';
       const data = filteredData;
       summaryBar.hidden = false;
       document.getElementById('sum-total')!.textContent = fmt.format(data.length);
-      document.getElementById('sum-hot')!.textContent = fmt.format(data.filter(d => d.momentum >= 10).length);
+      document.getElementById('sum-hot')!.textContent = fmt.format(data.filter(d => d.momentum >= 20).length);
 
       const avg7d = data.length > 0
         ? data.reduce((s, d) => s + d.seven_day_stars, 0) / data.length
@@ -417,7 +442,7 @@ import Base from '../layouts/Base.astro';
         mTd.className = `num group-sep`;
         const pill = document.createElement('span');
         pill.className = `momentum-pill ${momentumCls(m.momentum)}`;
-        pill.textContent = m.momentum.toFixed(1);
+        pill.textContent = m.momentum >= 10 ? Math.round(m.momentum).toLocaleString() : m.momentum.toFixed(1);
         mTd.appendChild(pill);
         row.appendChild(mTd);
 
@@ -442,52 +467,26 @@ import Base from '../layouts/Base.astro';
       nextBtn.disabled = currentPage >= totalPages - 1;
     }
 
-    async function fetchData() {
-      if (!supabase) return;
-
-      showMsg('Scanning repos\u2026');
-
+    function applyFiltersAndScore() {
       const minStars = parseInt(minStarsInput.value) || 0;
       const maxStarsVal = maxStarsInput.value.trim();
       const maxStars = maxStarsVal ? parseInt(maxStarsVal) : 0; // 0 = no limit
       const min7d = parseInt(min7dInput.value) || 0;
 
-      let allRows: GrowthMetricRow[] = [];
-      let from = 0;
-      const pageSize = 1000;
-
-      while (true) {
-        let query = supabase
-          .from('repo_growth_metrics')
-          .select('repo_id, repo_owner, repo_name, repo_url, current_stars, current_forks, one_day_stars, seven_day_stars, one_month_stars, three_month_stars')
-          .gte('current_stars', minStars);
-
-        if (maxStars > 0) {
-          query = query.lte('current_stars', maxStars);
-        }
-
-        if (min7d > 0) {
-          query = query.gte('seven_day_stars', min7d);
-        }
-
-        const { data, error } = await query
-          .order('seven_day_stars', { ascending: false })
-          .range(from, from + pageSize - 1);
-
-        if (error) {
-          tableError.hidden = false;
-          tableError.textContent = `Failed to load metrics: ${error.message}`;
-          showMsg('Error loading data.');
-          return;
-        }
-
-        allRows.push(...(data ?? []));
-        if (!data || data.length < pageSize) break;
-        from += pageSize;
+      // Filter raw data
+      let filtered = rawData;
+      if (minStars > 0) {
+        filtered = filtered.filter(r => r.current_stars >= minStars);
+      }
+      if (maxStars > 0) {
+        filtered = filtered.filter(r => r.current_stars <= maxStars);
+      }
+      if (min7d > 0) {
+        filtered = filtered.filter(r => r.seven_day_stars >= min7d);
       }
 
       // Compute scores
-      allData = allRows.map(r => {
+      allData = filtered.map(r => {
         const growthRate = r.current_stars > 0 ? (r.seven_day_stars / r.current_stars) * 100 : 0;
         return {
           ...r,
@@ -508,7 +507,40 @@ import Base from '../layouts/Base.astro';
         return;
       }
 
-      lastRefresh.textContent = `${fmt.format(allData.length)} repos scanned • sorted by ${sortSelect.options[sortSelect.selectedIndex].text}`;
+      lastRefresh.textContent = `${fmt.format(allData.length)} repos scanned \u2022 sorted by ${sortSelect.options[sortSelect.selectedIndex].text}`;
+    }
+
+    async function fetchData() {
+      showMsg('Scanning repos\u2026');
+
+      try {
+        const resp = await fetch('/data/repos.json');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
+
+        // Map abbreviated keys to full names
+        rawData = json.repos.map((r: any) => ({
+          repo_owner: r.o,
+          repo_name: r.n,
+          repo_url: r.u,
+          current_stars: r.s,
+          current_forks: r.f,
+          one_day_stars: r.d1s,
+          seven_day_stars: r.d7s,
+          one_month_stars: r.d1ms,
+          three_month_stars: r.d3ms,
+          one_day_forks: r.d1f || 0,
+          seven_day_forks: r.d7f || 0,
+          one_month_forks: r.d1mf || 0,
+          three_month_forks: r.d3mf || 0,
+        }));
+
+        applyFiltersAndScore();
+      } catch (err: any) {
+        tableError.hidden = false;
+        tableError.textContent = `Failed to load data: ${err.message}. Run "npm run export-data" to generate the data file.`;
+        showMsg('Error loading data.');
+      }
     }
 
     // ── Event handlers ──
@@ -552,14 +584,14 @@ import Base from '../layouts/Base.astro';
 
     applyBtn.addEventListener('click', () => {
       currentPage = 0;
-      fetchData();
+      applyFiltersAndScore();
     });
 
     [minStarsInput, maxStarsInput, min7dInput].forEach(input => {
       input.addEventListener('keydown', (e: KeyboardEvent) => {
         if (e.key === 'Enter') {
           currentPage = 0;
-          fetchData();
+          applyFiltersAndScore();
         }
       });
     });
@@ -576,14 +608,7 @@ import Base from '../layouts/Base.astro';
     });
 
     // ── Init ──
-    if (!supabaseUrl || !supabaseAnonKey) {
-      showMsg('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
-    } else {
-      supabase = createClient(supabaseUrl, supabaseAnonKey, {
-        auth: { persistSession: false }
-      });
-      fetchData();
-    }
+    fetchData();
   </script>
 
 </Base>

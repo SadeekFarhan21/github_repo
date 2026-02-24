@@ -6,3 +6,4 @@ dist/
 .DS_Store
 supabase/.temp/
 firebase-debug.log
+public/data/

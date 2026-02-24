@@ -4,7 +4,10 @@ import Base from '../layouts/Base.astro';
 
 <Base title="GitHub Repo Growth Tracker" description="Track 1d/7d/1m/3m star changes for discovered public GitHub repositories." active="all">
   <div class="page-header">
-    <h1>GitHub Repo Growth Tracker</h1>
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+      <h1>GitHub Repo Growth Tracker</h1>
+      <a href="/data/repos.csv" download class="csv-download-btn">&#11015; Download CSV</a>
+    </div>
     <p class="subtitle">Star deltas over 1&thinsp;day, 7&thinsp;days, 1&thinsp;month, and 3&thinsp;months. Click any repo for deep signal analysis.</p>
     <p class="meta" id="last-refresh"></p>
   </div>
@@ -45,10 +48,7 @@ import Base from '../layouts/Base.astro';
   </div>
 
   <script>
-    import { createClient } from '@supabase/supabase-js';
-
     type GrowthMetricRow = {
-      repo_id: number | null;
       repo_owner: string;
       repo_name: string;
       repo_url: string;
@@ -59,9 +59,6 @@ import Base from '../layouts/Base.astro';
       one_month_stars: number;
       three_month_stars: number;
     };
-
-    const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
-    const supabaseAnonKey = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;
 
     const growthBody = document.querySelector<HTMLTableSectionElement>('#growth-body')!;
     const tableError = document.querySelector<HTMLDivElement>('#table-error')!;
@@ -76,31 +73,15 @@ import Base from '../layouts/Base.astro';
     const PAGE_SIZE = 100;
     const COL_SPAN = 7;
 
-    const sortKeyToColumn: Record<string, string> = {
-      repo: 'repo_owner',
-      current_stars: 'current_stars',
-      current_forks: 'current_forks',
-      one_day_stars: 'one_day_stars',
-      seven_day_stars: 'seven_day_stars',
-      one_month_stars: 'one_month_stars',
-      three_month_stars: 'three_month_stars',
-    };
-
     let sortKey = 'current_stars';
     let sortAsc = false;
     let currentPage = 0;
-    let totalRows: number | null = null;
     let activeFilter = 'all';
-    let supabase: ReturnType<typeof createClient> | null = null;
+    let allData: GrowthMetricRow[] = [];
+    let filteredData: GrowthMetricRow[] = [];
 
     function delta(v: number): string {
       return v > 0 ? `+${fmt.format(v)}` : fmt.format(v);
-    }
-
-    function cls(v: number): string {
-      if (v > 0) return 'positive';
-      if (v < 0) return 'negative';
-      return 'neutral';
     }
 
     function heatCls(v: number): string {
@@ -146,10 +127,44 @@ import Base from '../layouts/Base.astro';
       });
     }
 
-    function renderRows(rows: GrowthMetricRow[]) {
-      growthBody.innerHTML = '';
+    function applyFilter() {
+      if (activeFilter === 'all') {
+        filteredData = [...allData];
+      } else if (activeFilter === 'growing') {
+        filteredData = allData.filter(r => r.seven_day_stars >= 1);
+      } else if (activeFilter === 'hot-today') {
+        filteredData = allData.filter(r => r.one_day_stars >= 10);
+      } else if (activeFilter === 'new') {
+        filteredData = allData.filter(r => r.seven_day_stars >= 10);
+      }
+    }
 
-      for (const m of rows) {
+    function sortData() {
+      const key = sortKey;
+      filteredData.sort((a, b) => {
+        let va: any, vb: any;
+        if (key === 'repo') {
+          va = `${a.repo_owner}/${a.repo_name}`.toLowerCase();
+          vb = `${b.repo_owner}/${b.repo_name}`.toLowerCase();
+        } else {
+          va = (a as any)[key];
+          vb = (b as any)[key];
+        }
+        if (va < vb) return sortAsc ? -1 : 1;
+        if (va > vb) return sortAsc ? 1 : -1;
+        // Secondary sort by repo name
+        const na = `${a.repo_owner}/${a.repo_name}`.toLowerCase();
+        const nb = `${b.repo_owner}/${b.repo_name}`.toLowerCase();
+        return na < nb ? -1 : na > nb ? 1 : 0;
+      });
+    }
+
+    function renderPage() {
+      growthBody.innerHTML = '';
+      const start = currentPage * PAGE_SIZE;
+      const slice = filteredData.slice(start, start + PAGE_SIZE);
+
+      for (const m of slice) {
         const row = document.createElement('tr');
 
         const repoTd = document.createElement('td');
@@ -159,12 +174,10 @@ import Base from '../layouts/Base.astro';
         a.textContent = `${m.repo_owner}/${m.repo_name}`;
         repoTd.appendChild(a);
 
-        const hasCurrentCols = m.current_stars !== undefined;
-
         row.append(
           repoTd,
-          tdEl(hasCurrentCols ? fmt.format(m.current_stars) : '\u2013', 'num'),
-          tdEl(hasCurrentCols ? fmt.format(m.current_forks) : '\u2013', 'num'),
+          tdEl(fmt.format(m.current_stars), 'num'),
+          tdEl(fmt.format(m.current_forks), 'num'),
           tdEl(delta(m.one_day_stars),       `num group-sep ${heatCls(m.one_day_stars)}`),
           tdEl(delta(m.seven_day_stars),     `num group-sep ${heatCls(m.seven_day_stars)}`),
           tdEl(delta(m.one_month_stars),     `num group-sep ${heatCls(m.one_month_stars)}`),
@@ -173,80 +186,76 @@ import Base from '../layouts/Base.astro';
 
         growthBody.appendChild(row);
       }
+
+      updatePager();
+      updateSortArrows();
     }
 
     function updatePager() {
-      if (totalRows === null || totalRows <= PAGE_SIZE) {
+      const total = filteredData.length;
+      if (total <= PAGE_SIZE) {
         pager.hidden = true;
         return;
       }
       pager.hidden = false;
-      const totalPages = Math.ceil(totalRows / PAGE_SIZE);
+      const totalPages = Math.ceil(total / PAGE_SIZE);
       const from = currentPage * PAGE_SIZE + 1;
-      const to = Math.min((currentPage + 1) * PAGE_SIZE, totalRows);
-      pageInfoEl.textContent = `${fmt.format(from)}\u2013${fmt.format(to)} of ${fmt.format(totalRows)}`;
+      const to = Math.min((currentPage + 1) * PAGE_SIZE, total);
+      pageInfoEl.textContent = `${fmt.format(from)}\u2013${fmt.format(to)} of ${fmt.format(total)}`;
       prevBtn.disabled = currentPage === 0;
       nextBtn.disabled = currentPage >= totalPages - 1;
     }
 
-    const selectCols = 'repo_id, repo_owner, repo_name, repo_url, current_stars, current_forks, one_day_stars, seven_day_stars, one_month_stars, three_month_stars';
+    function refreshView() {
+      applyFilter();
+      // For hot-today, force sort by 1d stars
+      if (activeFilter === 'hot-today' && sortKey !== 'one_day_stars') {
+        sortKey = 'one_day_stars';
+        sortAsc = false;
+      }
+      sortData();
+      currentPage = 0;
+      renderPage();
+      lastRefresh.textContent = `${fmt.format(filteredData.length)} repos shown of ${fmt.format(allData.length)} tracked`;
+    }
 
-    async function fetchPage() {
-      if (!supabase) return;
-
+    async function loadData() {
       showMsg('Loading\u2026');
 
-      const from = currentPage * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
+      try {
+        const resp = await fetch('/data/repos.json');
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const json = await resp.json();
 
-      let col = sortKeyToColumn[sortKey] || sortKey;
+        // Map abbreviated keys to full names
+        allData = json.repos.map((r: any) => ({
+          repo_owner: r.o,
+          repo_name: r.n,
+          repo_url: r.u,
+          current_stars: r.s,
+          current_forks: r.f,
+          one_day_stars: r.d1s,
+          seven_day_stars: r.d7s,
+          one_month_stars: r.d1ms,
+          three_month_stars: r.d3ms,
+        }));
 
-      let query = supabase
-        .from('repo_growth_metrics')
-        .select(selectCols, { count: 'exact' });
+        if (allData.length === 0) {
+          showMsg('No snapshots yet. Run the collector and check back.');
+          return;
+        }
 
-      // Apply quick filters
-      if (activeFilter === 'growing') {
-        query = query.gte('seven_day_stars', 1);
-      } else if (activeFilter === 'hot-today') {
-        query = query.gte('one_day_stars', 10);
-        col = 'one_day_stars';
-        sortAsc = false;
-      } else if (activeFilter === 'new') {
-        // "New" = repos with 7d growth > 50% of total stars (probably newly created)
-        query = query.gte('seven_day_stars', 10);
-      }
+        // Show export date
+        if (json.exported_at) {
+          const d = new Date(json.exported_at);
+          lastRefresh.textContent = `${fmt.format(allData.length)} repos tracked \u2022 updated ${d.toLocaleDateString()}`;
+        }
 
-      query = query.order(col, { ascending: sortAsc });
-
-      if (col !== 'repo_owner') {
-        query = query.order('repo_owner', { ascending: true });
-      }
-      query = query.order('repo_name', { ascending: true });
-
-      const { data, error, count } = await query.range(from, to);
-
-      if (error) {
+        refreshView();
+      } catch (err: any) {
         tableError.hidden = false;
-        tableError.textContent = `Failed to load metrics: ${error.message}`;
+        tableError.textContent = `Failed to load data: ${err.message}. Run "npm run export-data" to generate the data file.`;
         showMsg('Error loading data.');
-        return;
-      }
-
-      const rows = (data ?? []) as GrowthMetricRow[];
-      if (count !== null) totalRows = count;
-
-      if (rows.length === 0 && currentPage === 0) {
-        showMsg('No snapshots yet. Run the collector and check back.');
-        return;
-      }
-
-      renderRows(rows);
-      updatePager();
-      updateSortArrows();
-
-      if (totalRows !== null && !lastRefresh.textContent) {
-        lastRefresh.textContent = `${fmt.format(totalRows)} repos tracked`;
       }
     }
 
@@ -262,7 +271,8 @@ import Base from '../layouts/Base.astro';
           sortAsc = key === 'repo' ? true : false;
         }
         currentPage = 0;
-        fetchPage();
+        sortData();
+        renderPage();
       });
     });
 
@@ -273,30 +283,21 @@ import Base from '../layouts/Base.astro';
       document.querySelectorAll('#quick-filters .quick-action-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       activeFilter = btn.dataset.filter || 'all';
-      currentPage = 0;
-      lastRefresh.textContent = '';
-      fetchPage();
+      refreshView();
     });
 
     prevBtn.addEventListener('click', () => {
-      if (currentPage > 0) { currentPage--; fetchPage(); }
+      if (currentPage > 0) { currentPage--; renderPage(); }
     });
 
     nextBtn.addEventListener('click', () => {
-      if (totalRows !== null && (currentPage + 1) * PAGE_SIZE < totalRows) {
+      if ((currentPage + 1) * PAGE_SIZE < filteredData.length) {
         currentPage++;
-        fetchPage();
+        renderPage();
       }
     });
 
     // ── Init ──
-    if (!supabaseUrl || !supabaseAnonKey) {
-      showMsg('Missing PUBLIC_SUPABASE_URL or PUBLIC_SUPABASE_ANON_KEY.');
-    } else {
-      supabase = createClient(supabaseUrl, supabaseAnonKey, {
-        auth: { persistSession: false }
-      });
-      fetchPage();
-    }
+    loadData();
   </script>
 </Base>
